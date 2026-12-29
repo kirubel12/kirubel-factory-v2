@@ -66,7 +66,7 @@ export const screenshotDir = (checkout: string, turn: TurnId) => `${dirname(chec
 
 export const CREDS_ROOT = "/factory/creds";
 
-export const LOGIN_FILES: { readonly [P in LoginProviderId]: string } = { codex: "auth.json", cursor: "cursor/auth.json", grok: "auth.json" };
+export const LOGIN_FILES: { readonly [P in LoginProviderId]: string } = { codex: "auth.json", cursor: "cursor/auth.json", grok: "auth.json", antigravity: "antigravity-cli/antigravity-oauth-token-unified" };
 
 const loginFilePath = (credsRoot: string, provider: LoginProviderId) => `${credsRoot}/${provider}/${LOGIN_FILES[provider]}`;
 
@@ -92,6 +92,7 @@ export const AUTH_KINDS: { readonly [H in HarnessId]: readonly TurnAuth["kind"][
   codex: ["api_key", "file"],
   cursor: ["api_key", "file"],
   grok: ["api_key", "file"],
+  antigravity: ["file"],
 };
 
 const TurnInputFields = z.strictObject({

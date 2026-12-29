@@ -203,9 +203,10 @@ function harnessProfile(input: StoredTurnInput): HarnessProfile {
   const command = process.env.FACTORY_AGENT_COMMAND;
   const user = process.env.FACTORY_AGENT_USER;
   const cancelGrace = process.env.FACTORY_CANCEL_GRACE_MS;
+  const override = command ? (JSON.parse(command) as string[]) : null;
   return {
     ...HARNESS_PROFILES[input.harness],
-    ...(command ? { command: JSON.parse(command) as string[] } : {}),
+    ...(override ? { command: () => override } : {}),
     ...(user === undefined ? {} : { user: user === "" ? null : user }),
     ...(cancelGrace ? { cancelGraceMs: Number(cancelGrace) } : {}),
   };

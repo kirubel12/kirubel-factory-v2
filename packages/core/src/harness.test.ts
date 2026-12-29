@@ -26,7 +26,7 @@ describe("the harness registry", () => {
   });
 
   test("the device sign-in providers are exactly the harnesses that sign in on a device", () => {
-    expect(HARNESS_IDS.filter((id) => HARNESSES[id].signIn === "device")).toEqual([...LOGIN_PROVIDER_IDS]);
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].signIn === "device" || HARNESSES[id].signIn === "paste_code")).toEqual([...LOGIN_PROVIDER_IDS]);
   });
 
   test("Claude's own credentials reach api.anthropic.com only, and its proxy turns reach nothing beyond the factory", () => {

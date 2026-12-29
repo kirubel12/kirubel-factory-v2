@@ -57,7 +57,7 @@ Do these once. The kit checks the fixture workflow and fails with a message that
 2. The repo's recipe is merged, so its onboarding is `Ready.` on **Repositories**.
 3. The repo's policy on **Repositories** has **Autonomy** set to `Auto` and **Require Bugbot review** off. The factory merges on its own only at `Auto`.
 4. The repo has a pull request CI check that passes on a one-line change. Without CI the factory hands the PR to a human (`No CI ran on this repo`).
-5. **Connect** has a working credential for each harness: Claude, Codex, Cursor and Grok. A harness with no credential fails its job with `failed_not_connected`.
+5. **Connect** has a working credential for each harness: Claude, Codex, Cursor, Grok and Antigravity. A harness with no credential fails its job with `failed_not_connected`.
 6. **Settings** allows at least 4 running jobs. With the default of 3, the fourth harness job waits for a free slot and the run takes longer.
 7. The fixture workflow below is on the default branch.
 

@@ -49,13 +49,16 @@ test("every locked package comes from the npm registry with an integrity hash", 
   expect(unpinned.map(([path]) => path)).toEqual([]);
 });
 
-test("the downloads outside the lockfile are the Cursor tarball and the Chrome for Testing zip, pinned by version and sha256", () => {
+test("the downloads outside the lockfile are the Cursor and Antigravity tarballs and the Chrome for Testing zip, pinned by version and sha256", () => {
   expect([...script.matchAll(/^\s*curl .*$/gm)].map(([line]) => line.trim())).toEqual([
     'curl -fsSL --proto =https -o "$tarball" "$CURSOR_AGENT_URL"',
+    'curl -fsSL --proto =https -o "$tarball" "$ANTIGRAVITY_URL"',
     'curl -fsSL --proto =https -o "$zip" "$CHROME_HEADLESS_SHELL_URL"',
   ]);
   expect(pin("CURSOR_AGENT_URL")).toBe("https://downloads.cursor.com/lab/$CURSOR_AGENT_VERSION/linux/x64/agent-cli-package.tar.gz");
   expect(pin("CURSOR_AGENT_SHA256")).toMatch(/^[0-9a-f]{64}$/);
+  expect(pin("ANTIGRAVITY_URL")).toBe("https://storage.googleapis.com/antigravity-public/antigravity-cli/$ANTIGRAVITY_VERSION-$ANTIGRAVITY_BUILD/linux-x64/cli_linux_x64.tar.gz");
+  expect(pin("ANTIGRAVITY_SHA256")).toMatch(/^[0-9a-f]{64}$/);
   expect(pin("CHROME_HEADLESS_SHELL_URL")).toBe("https://storage.googleapis.com/chrome-for-testing-public/$CHROME_HEADLESS_SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip");
   expect(pin("CHROME_HEADLESS_SHELL_SHA256")).toMatch(/^[0-9a-f]{64}$/);
   expect(pin("GROK_SHA256")).toMatch(/^[0-9a-f]{64}$/);
@@ -88,6 +91,20 @@ test("the Cursor tarball and the Grok binary are checked by sha256", () => {
 
   expect(runFunction("unpack_cursor", tarball, sha256(readFileSync(tarball)), join(dir, "good-cursor")).status).toBe(0);
   expect(existsSync(join(dir, "good-cursor", "cursor-agent"))).toBe(true);
+});
+
+test("the Antigravity tarball is checked by sha256 before it is unpacked", () => {
+  const dir = mkdtempSync(join(tmpdir(), "base-sh-"));
+  const tarball = join(dir, "cli_linux_x64.tar.gz");
+  writeFileSync(join(dir, "antigravity"), "#!/bin/sh\n");
+  expect(spawnSync("tar", ["-czf", tarball, "-C", dir, "antigravity"]).status).toBe(0);
+  const wrong = "0".repeat(64);
+  const bad = runFunction("unpack_antigravity", tarball, wrong, join(dir, "bad"));
+  expect(bad.status).not.toBe(0);
+  expect(bad.stderr).toContain(`want ${wrong}`);
+  expect(existsSync(join(dir, "bad"))).toBe(false);
+  expect(runFunction("unpack_antigravity", tarball, sha256(readFileSync(tarball)), join(dir, "good")).status).toBe(0);
+  expect(existsSync(join(dir, "good", "antigravity"))).toBe(true);
 });
 
 test("the Chrome for Testing zip is checked by sha256 before it is unpacked", () => {

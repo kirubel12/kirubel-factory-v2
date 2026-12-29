@@ -1,26 +1,33 @@
-export const HARNESS_IDS = ["claude", "codex", "cursor", "grok"] as const;
+export const HARNESS_IDS = ["claude", "codex", "cursor", "grok", "antigravity"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 export type ConnectionMethod = "api_key" | "subscription";
 
 export const CREDENTIAL_SOURCES = ["subscription", "api_key", "proxy"] as const satisfies readonly (ConnectionMethod | "proxy")[];
 export type CredentialSource = (typeof CREDENTIAL_SOURCES)[number];
 
-export const PROVIDER_IDS = ["claude", "codex", "cursor", "grok"] as const satisfies readonly HarnessId[];
+export const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "antigravity"] as const satisfies readonly HarnessId[];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
-export const LOGIN_PROVIDER_IDS = ["codex", "cursor", "grok"] as const satisfies readonly ProviderId[];
+export const LOGIN_PROVIDER_IDS = ["codex", "cursor", "grok", "antigravity"] as const satisfies readonly ProviderId[];
 export type LoginProviderId = (typeof LOGIN_PROVIDER_IDS)[number];
 
 export type HarnessSpec = {
   id: HarnessId;
   label: string;
   methods: readonly ConnectionMethod[];
-  signIn: "device" | "setup_token" | null;
+  /** `paste_code` is a device sign-in whose page hands back a code the CLI is waiting to read. */
+  signIn: "device" | "paste_code" | "setup_token" | null;
   serverKey: boolean;
   models: readonly { id: string; label: string }[];
   egress: Record<CredentialSource, readonly string[]>;
   loginEgress: readonly string[];
 };
+
+/**
+ * The hosts agy 1.6.5 signs in, refreshes its token and calls its models through. Google documents no list: these are the
+ * production endpoints named in the binary, and only oauth2.googleapis.com has been seen in use (2026-12-29).
+ */
+const ANTIGRAVITY_HOSTS = ["oauth2.googleapis.com", "sts.googleapis.com", "www.googleapis.com", "daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com", "aicode.googleapis.com"] as const;
 
 const model = (id: string, label: string) => ({ id, label });
 
@@ -77,6 +84,16 @@ export const HARNESSES: Record<HarnessId, HarnessSpec> = {
     egress: { proxy: [], api_key: ["api.x.ai"], subscription: ["cli-chat-proxy.grok.com", "auth.x.ai"] },
     loginEgress: ["auth.x.ai"],
   },
+  antigravity: {
+    id: "antigravity",
+    signIn: "paste_code",
+    serverKey: false,
+    label: "Antigravity",
+    methods: ["subscription"],
+    models: [],
+    egress: { proxy: [], api_key: [], subscription: ANTIGRAVITY_HOSTS },
+    loginEgress: ANTIGRAVITY_HOSTS,
+  },
 };
 
 export const isProviderId = (value: unknown): value is ProviderId => PROVIDER_IDS.some((id) => id === value);
@@ -92,7 +109,7 @@ export function turnCredentialSource(harness: HarnessId, stored: ConnectionMetho
 export function sandboxCredential(harness: HarnessId, wanted: CredentialSource, hosts: readonly string[] | "all"): CredentialSource {
   if (hosts === "all") return wanted;
   const spec = HARNESSES[harness];
-  const usable = (source: CredentialSource) => source !== "proxy" || spec.serverKey;
+  const usable = (source: CredentialSource) => (source === "proxy" ? spec.serverKey : spec.methods.includes(source));
   const reaches = (source: CredentialSource) => usable(source) && spec.egress[source].every((host) => hosts.includes(host));
   return [wanted, ...CREDENTIAL_SOURCES].find(reaches) ?? wanted;
 }
@@ -154,12 +171,13 @@ export const API_KEY_LIMITS = { min: 8, max: 512 } as const;
 export type ApiKeyCheck = { kind: "ok"; key: string } | { kind: "refused"; reason: string };
 
 const ANTHROPIC_KEY_START = "sk-ant-api";
-const KEY_PREFIX: Record<ProviderId, string | null> = { claude: ANTHROPIC_KEY_START, codex: "sk-", cursor: null, grok: "xai-" };
+const KEY_PREFIX: Record<ProviderId, string | null> = { claude: ANTHROPIC_KEY_START, codex: "sk-", cursor: null, grok: "xai-", antigravity: null };
 
 export const SETUP_TOKEN_PATTERN = /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,}$/;
 const SETUP_TOKEN_START = "sk-ant-oat";
 
 export function checkApiKey(provider: ProviderId, raw: string): ApiKeyCheck {
+  if (!HARNESSES[provider].methods.includes("api_key")) return { kind: "refused", reason: `${HARNESSES[provider].label} signs in with an account, not an API key.` };
   const key = raw.trim();
   if (key.length === 0) return { kind: "refused", reason: "Paste a key first." };
   if (/\s/.test(key)) return { kind: "refused", reason: "A key has no spaces or line breaks." };

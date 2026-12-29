@@ -1,4 +1,4 @@
-import { createDatabase, type Database, listConnections, schema, sealingKeysFrom } from "@factory/db";
+import { createDatabase, type Database, listConnections, markLoginWaiting, openLogin, schema, sealingKeysFrom } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { eq } from "drizzle-orm";
@@ -32,7 +32,7 @@ mock.module("../../../../services", () => ({
   }),
 }));
 
-const { cancelSignIn, saveApiKey, saveSetupToken, startLogin } = await import("./actions");
+const { cancelSignIn, saveApiKey, saveSetupToken, startLogin, submitLoginCode } = await import("./actions");
 
 const keyForm = (apiKey: string, provider = "codex") => {
   const form = new FormData();
@@ -90,6 +90,34 @@ describeDb("the Connect screen's saveApiKey action", () => {
     expect(await listConnections(database!.db)).toEqual([{ provider: "codex", method: "api_key", hint: "key ending 4f2a", updatedAt: expect.any(Date) }]);
     const [row] = await database!.db.select().from(schema.connections);
     expect<string | undefined>(row?.updatedBy).toBe("user:owner-1");
+  });
+
+  test("saveApiKey refuses a key for Antigravity, which only signs in with Google", async () => {
+    signedIn = { id: "owner-1" };
+    expect(await saveApiKey({ error: null }, keyForm("AIzaSy-not-a-real-key-0000", "antigravity"))).toEqual({ error: "Antigravity signs in with an account, not an API key." });
+    expect(await listConnections(database!.db)).toEqual([]);
+  });
+
+  test("submitLoginCode checks the owner first, then hands one code to a waiting sign-in", async () => {
+    const { login } = await openLogin(database!.db, "antigravity", crypto.randomUUID(), new Date());
+    const codeForm = (code: string) => {
+      const form = new FormData();
+      form.set("login", login.id);
+      form.set("code", code);
+      return form;
+    };
+    signedIn = null;
+    expect(await redirectOf(submitLoginCode({ error: null }, codeForm("4/0AbCd")))).toBe("/sign-in");
+
+    signedIn = { id: "owner-1" };
+    const closed = { error: "This sign-in is no longer waiting for a code. Start it again." };
+    expect(await submitLoginCode({ error: null }, codeForm("4/0AbCd")), "no link yet").toEqual(closed);
+    await markLoginWaiting(database!.db, login.id, { url: "https://accounts.google.com/o/oauth2/auth?x=1", userCode: null, expiresAt: new Date(Date.now() + 60_000) });
+    expect(await submitLoginCode({ error: null }, codeForm("two words"))).toEqual({ error: "That is not a sign-in code. Copy the whole code from the sign-in page." });
+    expect(await redirectOf(submitLoginCode({ error: null }, codeForm("4/0AbCd")))).toBe("/settings/harnesses");
+    expect(await submitLoginCode({ error: null }, codeForm("4/0AbCd"))).toEqual(closed);
+    const [row] = await database!.db.select().from(schema.connectionLogins);
+    expect(row?.pastedCode).toStartWith("v2.");
   });
 
   const TOKEN = `sk-ant-oat01-${"Ok_4-".repeat(16)}8b2e`;

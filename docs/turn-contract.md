@@ -151,7 +151,7 @@ packages/driver/    NEW. Two bundles for the sandbox plus one host module for th
   src/bin/core.ts   driverStep(): pure reducer (ACP lifecycle, normalization, coalescing, control, permission policy)
   src/bin/shell.ts  runDriver(): wires ACP SDK, LogWriter, report socket, control dir and agent process to driverStep
   src/bin/acp.ts    the ACP SDK connection. ACP wire types never leave this file and core.ts's private parser
-  src/bin/harness.ts HARNESS_PROFILES: one launch profile per HarnessId (Claude, Codex, Cursor, Grok)
+  src/bin/harness.ts HARNESS_PROFILES: one launch profile per HarnessId (Claude, Codex, Cursor, Grok, Antigravity)
   src/bin/report-socket.ts  UDS server: ReportRequest in, ReportReply out
   src/bin/changes.ts        step 7: bounded change set written to a file
   src/report-mcp/main.ts    stdio MCP server (report_stage, request_pr) → UDS   → bundled to report-mcp.js
@@ -433,11 +433,11 @@ export const TurnInput = z.strictObject({
   resume: z.strictObject({ session_id: z.string().max(ID_MAX) }).nullable(),  // from the DB (attempts.session_id), never the sandbox. null in Phase 1
   cwd: z.string().regex(/^\/workspace\/[\w.-]+$/),
   model: z.string().max(100).nullable(),
-  harness: z.enum(HARNESS_IDS),                   // "claude" | "codex" | "cursor" | "grok"
+  harness: z.enum(HARNESS_IDS),                   // "claude" | "codex" | "cursor" | "grok" | "antigravity"
   auth: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("proxy"), base_url: z.url(), token: /* LLM_TOKEN_PATTERN: sft1.<turn>.<mac> */ z.string() }),  // Claude only; derived from the turn id, so a retry uploads the same bytes
     z.strictObject({ kind: z.literal("api_key"), value: z.string() }),  // every harness: the stored API key
-    z.strictObject({ kind: z.literal("file"), text: z.string() }),      // Codex, Cursor, Grok: the subscription login file's text
+    z.strictObject({ kind: z.literal("file"), text: z.string() }),      // Codex, Cursor, Grok, Antigravity: the subscription login file's text
     z.strictObject({ kind: z.literal("oauth_token"), value: /* SETUP_TOKEN_PATTERN: sk-ant-oat<nn>-… */ z.string() }),  // Claude only: a claude setup-token token
   ]),
 }).refine(/* AUTH_KINDS[harness] includes auth.kind */);
@@ -503,7 +503,7 @@ ACP lifecycle, as `driverStep` encodes it:
 8. `control stop`: emit `control.received`, send `session/cancel`, and enter phase `cancelling` with `killAt = now + 30 s`. When the prompt resolves `cancelled`, the driver writes `driver.finished { stop: "stopped", stopped_by: control_id }`. A `tick` past `killAt` emits `killAgent` and then the same `driver.finished`.
 9. `agent.exit` while the phase is not `ended`: flush the open message, then `driver.finished { stop: "agent_exited", error }` and `exit`.
 10. An uncaught error in the shell writes a best-effort `driver.finished { stop: "error" }`. If even that fails, the follower reports `lost`.
-11. An error `-32000` (ACP `auth_required`), or a `-32603` whose `data` says "Failed to initialize session services" (Cursor's bad key on `session/new`), carries `http_status` 401 or 403, or says "Incorrect API key provided" (Grok's HTTP 400 on `session/prompt` when its 400 ms key probe at `initialize` timed out and let a bad key through, seen live 2026-11-30), on any request but during `cancelling`, for a harness with its own credential (Codex, Cursor, Grok) → `driver.notice error credential_rejected`, then `driver.finished { stop: "credential_rejected" }`, which `outcomeOf` reads as `failed_start`. Claude's credential is the factory's proxy token, so the same error from Claude ends the turn as any other error does (`failed_agent`). The driver never calls `authenticate`.
+11. An error `-32000` (ACP `auth_required`), or a `-32603` whose `data` says "Failed to initialize session services" (Cursor's bad key on `session/new`), carries `http_status` 401 or 403, or says "Incorrect API key provided" (Grok's HTTP 400 on `session/prompt` when its 400 ms key probe at `initialize` timed out and let a bad key through, seen live 2026-11-30), on any request but during `cancelling`, for a harness with its own credential (Codex, Cursor, Grok, Antigravity) → `driver.notice error credential_rejected`, then `driver.finished { stop: "credential_rejected" }`, which `outcomeOf` reads as `failed_start`. Claude's credential is the factory's proxy token, so the same error from Claude ends the turn as any other error does (`failed_agent`). The driver never calls `authenticate`.
 12. A notification other than `session/update` is ignored, except a `retry_state` update (Grok's `_x.ai/session_notification`) while prompting. The fifth one with no answer in between (a message or thought chunk, a tool call or a plan; usage and the command list arrive while Grok retries, so they do not count) → `driver.notice error model_unreachable`, `killAgent`, `driver.finished { stop: "error" }`, because Grok retries an unreachable model host 50 times and never fails the prompt.
 13. Tokens also come from the prompt result's `_meta.usage` (Grok) when `usage` is absent. Codex's `usage_update` has no cost, so a Codex turn writes no `agent.usage`; Cursor reports no usage.
 14. An agent that ignores stdin EOF (codex-acp) is killed with its process group when the turn ends, as every agent is.
@@ -524,9 +524,9 @@ Permission policy: when the options include `__ask_question_skip__` (Cursor's as
 // bin/harness.ts
 export type HarnessProfile = {
   harness: HarnessId;
-  command: readonly string[];
+  command: (creds: string) => readonly string[];
   env: (creds: string) => Readonly<Record<string, string>>;  // creds = /factory/creds/<harness>
-  credentials: { env: { [K in TurnAuth["kind"]]?: (auth: AuthOf<K>) => Readonly<Record<string, string>> }; loginFile: string | null };  // a test holds env plus "file" to AUTH_KINDS
+  credentials: { env: { [K in TurnAuth["kind"]]?: (auth: AuthOf<K>) => Readonly<Record<string, string>> }; loginFile: string | null; keepsState?: true };  // keepsState: a turn replaces the login file only, not the whole creds dir. A test holds env plus "file" to AUTH_KINDS
   model: { via: "env"; name: string } | { via: "config_option" };
   modeAfterNew: string | null;
   user: string | null;

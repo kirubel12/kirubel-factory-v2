@@ -10,9 +10,9 @@ import { DisconnectButton } from "./disconnect-button";
 import { LoginPanel } from "./login-panel";
 
 /** The account each sign-in asks for, which for Codex is ChatGPT's. */
-const ACCOUNT: Record<LoginProviderId, string> = { codex: "ChatGPT", cursor: "Cursor", grok: "Grok" };
+const ACCOUNT: Record<LoginProviderId, string> = { codex: "ChatGPT", cursor: "Cursor", grok: "Grok", antigravity: "Google" };
 
-const VENDOR: Record<ProviderId, string> = { claude: "Anthropic", codex: "OpenAI", cursor: "Cursor", grok: "xAI" };
+const VENDOR: Record<ProviderId, string> = { claude: "Anthropic", codex: "OpenAI", cursor: "Cursor", grok: "xAI", antigravity: "Google" };
 
 const SIGN_IN_NOTE: Partial<Record<LoginProviderId, string>> = { codex: "Device code sign-in must be turned on in ChatGPT under Settings, Security." };
 
@@ -20,10 +20,10 @@ const ENDED_SHOWN_MS = 15 * 60_000;
 
 const METHOD_LABEL = { api_key: "API key", subscription: "Subscription" } as const;
 
-function SignIn({ provider, label, login, now }: { provider: LoginProviderId; label: string; login: LoginRow | null; now: Date }) {
+function SignIn({ provider, label, pastesCode, login, now }: { provider: LoginProviderId; label: string; pastesCode: boolean; login: LoginRow | null; now: Date }) {
   const note = SIGN_IN_NOTE[provider] ?? null;
   if (login && isLiveLogin(login, now)) {
-    return <LoginPanel login={{ id: login.id, url: login.url, userCode: login.userCode, expiresAt: login.expiresAt?.toISOString() ?? null }} providerLabel={label} note={note} />;
+    return <LoginPanel login={{ id: login.id, url: login.url, userCode: login.userCode, codePasted: login.codePasted, expiresAt: login.expiresAt?.toISOString() ?? null }} pastesCode={pastesCode} providerLabel={label} note={note} />;
   }
   const state = login ? loginStateAt(login, now) : null;
   const endedAt = login ? (isOpenLoginState(login.state) ? loginDeadline(login) : login.updatedAt) : null;
@@ -59,7 +59,7 @@ function toneOf(spec: HarnessSpec, connection: ConnectionInfo | null): Connectio
 }
 
 /** Two letters, since three of the harnesses start with C. */
-const MARK: Record<ProviderId, string> = { claude: "Cl", codex: "Cx", cursor: "Cu", grok: "Gk" };
+const MARK: Record<ProviderId, string> = { claude: "Cl", codex: "Cx", cursor: "Cu", grok: "Gk", antigravity: "Ag" };
 
 function statusOf(spec: HarnessSpec, connection: ConnectionInfo | null) {
   if (connection) {
@@ -94,9 +94,9 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
       }
       footerAction={connection ? <DisconnectButton provider={provider} label={spec.label} /> : undefined}
     >
-      <CredentialForm kind="api_key" provider={provider} label={spec.label} replacing={replacing} />
+      {spec.methods.includes("api_key") ? <CredentialForm kind="api_key" provider={provider} label={spec.label} replacing={replacing} /> : null}
       {spec.signIn === "setup_token" ? <CredentialForm kind="setup_token" provider={provider} label={spec.label} replacing={replacing} /> : null}
-      {spec.signIn === "device" && isLoginProviderId(provider) ? <SignIn provider={provider} label={spec.label} login={login} now={now} /> : null}
+      {(spec.signIn === "device" || spec.signIn === "paste_code") && isLoginProviderId(provider) ? <SignIn provider={provider} label={spec.label} pastesCode={spec.signIn === "paste_code"} login={login} now={now} /> : null}
       {spec.signIn ? (
         <p data-subscription-terms className="-mt-2 text-pretty text-muted-foreground text-xs">
           A subscription is licensed to one person. Check {VENDOR[provider]}&apos;s terms before the team shares one login.

@@ -2,7 +2,7 @@ import { actorOf, LOGIN_TIMINGS, isLiveLogin } from "@factory/core";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { approveLogin, cancelLogin, deleteConnection, getLogin, listConnections, markLoginWaiting, openLogin, saveConnection, unsealConnection } from "./connections";
+import { approveLogin, cancelLogin, deleteConnection, getLogin, listConnections, markLoginWaiting, openLogin, pasteLoginCode, saveConnection, unsealConnection, unsealLoginCode } from "./connections";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
 import { connectionLogins, connections } from "./schema";
@@ -130,6 +130,22 @@ describeDb("connections on Postgres", () => {
     expect(late.created).toBe(true);
     expect(isLiveLogin(login, new Date(start.getTime() + LOGIN_TIMINGS.startingMs))).toBe(false);
     expect(await getLogin(pg.db, login.id)).toMatchObject({ state: "failed" });
+  });
+
+  test("a waiting login takes one pasted code, sealed and bound to it, and every ending clears it", async () => {
+    const { login } = await openLogin(pg.db, "antigravity", randomUUID(), new Date());
+    expect(await pasteLoginCode(pg.db, keys, login.id, "4/0AbCd"), "not before the link is up").toBe(false);
+    await markLoginWaiting(pg.db, login.id, { url: "https://accounts.google.com/o/oauth2/auth?x=1", userCode: null, expiresAt: new Date(Date.now() + 60_000) });
+    expect(await getLogin(pg.db, login.id)).toMatchObject({ codePasted: false });
+
+    expect(await pasteLoginCode(pg.db, keys, login.id, "4/0AbCd")).toBe(true);
+    expect(await pasteLoginCode(pg.db, keys, login.id, "4/0Other"), "the CLI reads one answer").toBe(false);
+    expect(await getLogin(pg.db, login.id)).toMatchObject({ codePasted: true });
+    expect(JSON.stringify(await getLogin(pg.db, login.id))).not.toContain("4/0AbCd");
+    expect(await unsealLoginCode(pg.db, keys, login.id)).toBe("4/0AbCd");
+
+    await approveLogin(pg.db, keys, login.id, AUTH_FILE, owner, new Date());
+    expect(await unsealLoginCode(pg.db, keys, login.id)).toBeNull();
   });
 
   test("db:reseal re-seals a connection under the new key", async () => {

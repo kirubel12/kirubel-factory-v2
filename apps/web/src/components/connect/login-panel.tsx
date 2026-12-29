@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { PasteCodeForm } from "./paste-code-form";
 import { cancelSignIn } from "../../app/(dashboard)/settings/harnesses/actions";
 
 export interface OpenLogin {
   id: string;
   url: string | null;
   userCode: string | null;
+  codePasted: boolean;
   expiresAt: string | null;
 }
 
@@ -24,6 +26,12 @@ function useNow(everyMs: number): number {
   }, [everyMs]);
   return now;
 }
+
+const instructionOf = (login: OpenLogin, pastesCode: boolean, providerLabel: string) => {
+  if (login.userCode) return `Open the link and enter the code to sign in to ${providerLabel}.`;
+  if (pastesCode) return `Open the link to sign in to ${providerLabel}, then paste the code it shows you here.`;
+  return `Open the link to sign in to ${providerLabel}.`;
+};
 
 const countdown = (ms: number) => {
   const seconds = Math.max(0, Math.floor(ms / 1_000));
@@ -68,7 +76,7 @@ export function LoginPoller({ open }: { open: boolean }) {
   return null;
 }
 
-export function LoginPanel({ login, providerLabel, note }: { login: OpenLogin; providerLabel: string; note: string | null }) {
+export function LoginPanel({ login, pastesCode, providerLabel, note }: { login: OpenLogin; pastesCode: boolean; providerLabel: string; note: string | null }) {
   const now = useNow(1_000);
 
   return (
@@ -76,13 +84,14 @@ export function LoginPanel({ login, providerLabel, note }: { login: OpenLogin; p
       {login.url ? (
         <>
           <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium">{login.userCode ? `Open the link and enter the code to sign in to ${providerLabel}.` : `Open the link to sign in to ${providerLabel}.`}</span>
+            <span className="text-sm font-medium">{instructionOf(login, pastesCode, providerLabel)}</span>
             <a href={login.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm break-all text-primary-text underline underline-offset-4">
               {login.userCode ? login.url : "Open the sign-in page"}
               <ExternalLinkIcon className="size-3.5 shrink-0" />
             </a>
           </div>
           {login.userCode ? <CopyCode code={login.userCode} /> : null}
+          {pastesCode ? <PasteCodeForm login={login.id} pasted={login.codePasted} /> : null}
           {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
         </>
       ) : (

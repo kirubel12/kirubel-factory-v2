@@ -58,10 +58,12 @@ export {
   type LoginRow,
   markLoginWaiting,
   openLogin,
+  pasteLoginCode,
   recordLoginSandbox,
   resealConnections,
   saveConnection,
   unsealConnection,
+  unsealLoginCode,
   writeBackLogin,
 } from "./connections";
 export { BASE_BRANCH, loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, type PrState, prStateOf, recordPrHead, recordPrResult, stopRequested, Superseded } from "./pr";

@@ -45,8 +45,22 @@ const CREDS_ROOT = "/factory/creds";
 export interface LoginSpec {
   command: string;
   loginFile: string;
+  /** Where the CLI's stdin reads the code the person pasted, for a sign-in that asks for one back. */
+  codeFile: string | null;
   linkLifetimeMs: number;
   prompt: (output: string) => LoginPrompt | null;
+}
+
+export type LoginCodeCheck = { kind: "ok"; code: string } | { kind: "refused"; reason: string };
+
+const LOGIN_CODE_MAX = 2_048;
+
+/** The code goes to a CLI's stdin as one line, so nothing that could end the line or reach a shell gets through. */
+export function checkLoginCode(raw: string): LoginCodeCheck {
+  const code = raw.trim();
+  if (code.length === 0) return { kind: "refused", reason: "Paste the code first." };
+  if (code.length > LOGIN_CODE_MAX || !/^[A-Za-z0-9/_.~%+=-]+$/.test(code)) return { kind: "refused", reason: "That is not a sign-in code. Copy the whole code from the sign-in page." };
+  return { kind: "ok", code };
 }
 
 const minutes = (n: number) => n * 60_000;
@@ -61,6 +75,21 @@ const asRunner = (dir: string, env: string, cli: string, setup: string[] = []) =
     `exec runuser -u runner -- env ${env} ${cli} </dev/null`,
   ].join("\n");
 
+/** An exec has no stdin, so the CLI reads a FIFO that a waiting feeder fills once the whole code file has landed. */
+const asRunnerWithCode = (dir: string, env: string, cli: string, codeFile: string) =>
+  [
+    "set -e",
+    `install -d -m 0755 ${CREDS_ROOT}`,
+    `install -d -o runner -g runner -m 0700 ${dir}`,
+    `rm -f ${codeFile} ${codeFile}.fifo`,
+    `mkfifo -m 0600 ${codeFile}.fifo`,
+    `( exec 3>${codeFile}.fifo; until [ "$(tail -c 1 ${codeFile} 2>/dev/null | wc -l)" -eq 1 ]; do sleep 1; done; cat ${codeFile} >&3; rm -f ${codeFile} ) </dev/null >/dev/null 2>&1 &`,
+    `cd "$(getent passwd runner | cut -d: -f6)"`,
+    `exec runuser -u runner -- env ${env} ${cli} <${codeFile}.fifo`,
+  ].join("\n");
+
+const antigravityHome = `${CREDS_ROOT}/antigravity-login`;
+const antigravityCode = `${CREDS_ROOT}/antigravity-code`;
 const codexHome = `${CREDS_ROOT}/codex`;
 const cursorConfig = `${CREDS_ROOT}/cursor`;
 const grokAuth = `${CREDS_ROOT}/grok/auth.json`;
@@ -73,6 +102,7 @@ export const LOGIN_SPECS: Record<LoginProviderId, LoginSpec> = {
       `printf 'cli_auth_credentials_store = "file"\\n' | runuser -u runner -- tee ${codexHome}/config.toml >/dev/null`,
     ]),
     loginFile: `${codexHome}/auth.json`,
+    codeFile: null,
     linkLifetimeMs: minutes(15),
     prompt(output) {
       const url = firstMatch(output, /(https:\/\/auth\.openai\.com\/codex\/device\S*)/);
@@ -83,6 +113,7 @@ export const LOGIN_SPECS: Record<LoginProviderId, LoginSpec> = {
   cursor: {
     command: asRunner(cursorConfig, `XDG_CONFIG_HOME=${cursorConfig} NO_OPEN_BROWSER=1 AGENT_CLI_CREDENTIAL_STORE=file`, "agent login"),
     loginFile: `${cursorConfig}/cursor/auth.json`,
+    codeFile: null,
     linkLifetimeMs: minutes(24),
     prompt(output) {
       const url = firstMatch(output, /(https:\/\/cursor\.com\/loginDeepControl\?\S+)/);
@@ -92,11 +123,22 @@ export const LOGIN_SPECS: Record<LoginProviderId, LoginSpec> = {
   grok: {
     command: asRunner(`${CREDS_ROOT}/grok`, `GROK_AUTH_PATH=${grokAuth} GROK_DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1`, "grok login --device-auth"),
     loginFile: grokAuth,
+    codeFile: null,
     linkLifetimeMs: minutes(25),
     prompt(output) {
       const url = firstMatch(output, /(https:\/\/accounts\.x\.ai\/oauth2\/device\?\S+)/);
       const userCode = url ? new URL(url).searchParams.get("user_code") : null;
       return url && userCode ? { url, userCode } : null;
+    },
+  },
+  antigravity: {
+    command: asRunnerWithCode(antigravityHome, `HOME=${antigravityHome} AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true AGY_CLI_DISABLE_AUTO_UPDATE=true`, "agy login --no-browser", antigravityCode),
+    loginFile: `${antigravityHome}/.gemini/antigravity-cli/antigravity-oauth-token-unified`,
+    codeFile: antigravityCode,
+    linkLifetimeMs: minutes(15),
+    prompt(output) {
+      const url = firstMatch(output, /(https:\/\/accounts\.google\.com\/o\/oauth2\/auth\?\S+)\s+Paste the authorization code/);
+      return url ? { url, userCode: null } : null;
     },
   },
 };

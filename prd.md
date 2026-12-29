@@ -61,12 +61,13 @@ Metrics are a filter: a feature request that moves none of these waits.
 
 **Harnesses.** These are the coding agents.
 
-- Claude Code, Codex, Cursor and Grok Build, all behind one adapter built on the Agent Client Protocol (ACP).
+- Claude Code, Codex, Cursor, Grok Build and Google Antigravity, all behind one adapter built on the Agent Client Protocol (ACP).
 - Choose per job: ticket label beats repo default, which beats workspace default (V1's override order).
-- Each provider can authenticate with an **API key** or a **subscription login**:
+- Each provider can authenticate with an **API key** or a **subscription login** (Antigravity: the login only):
   - Claude: paste a `claude setup-token` token.
   - Codex and Grok: device code.
   - Cursor: a sign-in link the dashboard shows, opened in the owner's browser.
+  - Antigravity: a Google sign-in link the dashboard shows, and the code Google answers with, pasted back.
 
 **Pipeline**
 
@@ -207,7 +208,7 @@ Priority: **P0** is required for V2, **P1** should ship with V2, and **P2** is n
 
 ### 6.3 Harnesses
 
-- **P0** One harness adapter built on ACP, for Claude Code, Codex, Cursor and Grok Build.
+- **P0** One harness adapter built on ACP, for Claude Code, Codex, Cursor, Grok Build and Google Antigravity.
 - **P0** The factory's `factory-report` MCP server (stage reports, questions, PR requests, merge assessment) is attached to every session, whichever harness runs it.
 - **P0** Session continuity: steering, answers, review feedback and CI fixes continue the same agent session wherever the harness supports it. Where it doesn't, the factory starts a fresh session with a written summary (V1's `resume_context`).
 - **P0** Per provider, both **API key** and **subscription login** credentials, stored encrypted.
