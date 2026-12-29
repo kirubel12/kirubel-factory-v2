@@ -1,12 +1,18 @@
 import { baseSnapshotPhase, type HealthReadings, type HookReading, isLoginProviderId, loginStateAt, type Source, type SourceReading } from "@factory/core";
-import { connectedSources, deliveriesBySource, latestLogins, listConnections, listRepos, newestBaseSnapshotOverview, type Queryable, readHeartbeats, warmSnapshotOverviews } from "@factory/db";
+import { connectedSources, deliveriesBySource, gitLabConnectionInfo, latestLogins, listConnections, listRepos, newestBaseSnapshotOverview, type Queryable, readHeartbeats, storedGitHubApp, warmSnapshotOverviews } from "@factory/db";
 import { authConfig } from "./auth";
 import { storedApp } from "./github/app";
 import { readHookState } from "./github/hook-state";
 import { db } from "./services";
 
-async function sourcesWithReceiver(q: Queryable): Promise<Source[]> {
-  return ["github", ...(await connectedSources(q))];
+/** A factory that works on GitLab alone expects nothing from GitHub. */
+async function usesGitHub(q: Queryable): Promise<boolean> {
+  const [app, gitLab] = await Promise.all([storedGitHubApp(q), gitLabConnectionInfo(q)]);
+  return app !== null || gitLab === null;
+}
+
+async function sourcesWithReceiver(q: Queryable, gitHub: boolean): Promise<Source[]> {
+  return [...(gitHub ? (["github"] as const) : []), ...(await connectedSources(q))];
 }
 const HOOK_WAIT_MS = 3_000;
 
@@ -38,15 +44,16 @@ async function hookReading(): Promise<HookReading> {
 
 export async function healthReadings(now: Date, { askGitHub }: { askGitHub: boolean }): Promise<HealthReadings> {
   const q = db().db;
+  const gitHub = await usesGitHub(q);
   const [deliveries, receivers, connections, logins, beats, base, repos, hook] = await Promise.all([
     deliveriesBySource(q, now),
-    sourcesWithReceiver(q),
+    sourcesWithReceiver(q, gitHub),
     listConnections(q),
     latestLogins(q),
     readHeartbeats(q),
     newestBaseSnapshotOverview(q),
     listRepos(q),
-    askGitHub ? hookReading() : ("not_asked" as const),
+    askGitHub && gitHub ? hookReading() : ("not_asked" as const),
   ]);
   const enabled = new Set<string>(repos.filter((repo) => repo.enabled).map((repo) => repo.fullName));
   const warm = (await warmSnapshotOverviews(q, base?.newest ?? null)).filter((overview) => enabled.has(overview.repo));

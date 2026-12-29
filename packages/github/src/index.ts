@@ -7,10 +7,10 @@ export { type Fetch, GITHUB_API, GitHubError, gitHubFetch, GitSha, GraphQLRefuse
 export { type FiledIssue, type IssueComment, type IssueRead, type LabelSpec, type LabelTimeline, type Paged, REPO_ROLES, type RepoRole } from "./issues";
 export * from "./manifest";
 export type { MergeAnswer, MergePin } from "./merge";
-export { type BranchHeads, DIGEST_TRAILER, FactoryBranch, type PushRefusal, type Secret, type SecretFingerprint } from "./push";
+export { type BranchHeads, DIGEST_TRAILER, FactoryBranch, type PushRefusal, type PushResult, type Refused, refusalOf, type Secret, type SecretFingerprint, trailerOf } from "./push";
 export * from "./pulls";
 export type { RevertPull, RevertTarget } from "./revert";
 export { type InspectedScreenshots, type InspectedShot, inspectScreenshots, type RejectedShot, type ScreenshotEvidence, screenshotsMarkdown, type StoredShot } from "./screenshots";
-export { neutralize, prBody, prTitle } from "./text";
+export { neutralize, prBody, prTitle, ZWSP } from "./text";
 export * from "./reader";
 export * from "./webhook";

@@ -17,6 +17,7 @@ const input = (over: Partial<MergeInput> = {}, pr: Partial<MergeInput["pr"]> = {
   requireBugbot: false,
   waitedMs: 60_000,
   purpose: "work",
+  host: "github",
   ...over,
 });
 
@@ -152,14 +153,14 @@ describe("an onboarding PR", () => {
     expect(mergeGate(onboarding({}, { ...recipeOnly, filesTruncated: true }), "owner")).toEqual([`The onboarding pull request changes more files than the factory read, and it may only add ${RECIPE_PATH}.`]);
   });
 
-  test("a recipe GitHub does not list as added, such as an edit of main's recipe or a snapshot read before statuses, blocks it for the owner too", () => {
-    const blocker = `The onboarding pull request must add ${RECIPE_PATH}, and GitHub does not list it as added.`;
+  test("a recipe the diff does not list as added, such as an edit of main's recipe or a snapshot read before statuses, blocks it for the owner too", () => {
+    const blocker = `The onboarding pull request must add ${RECIPE_PATH}, and the diff does not list it as added.`;
     expect(mergeGate(onboarding({}, { files: [{ path: RECIPE_PATH, status: "modified", additions: 1, deletions: 1 }] }), "owner")).toEqual([blocker]);
     expect(factBlockers(onboarding({}, { files: [{ path: RECIPE_PATH, additions: 12, deletions: 0 }] }))).toEqual([blocker]);
   });
 
   test("a pull request that lists no recipe, or only deletes it, blocks it for the owner too", () => {
-    const blocker = `The onboarding pull request must add ${RECIPE_PATH}, and GitHub does not list it as added.`;
+    const blocker = `The onboarding pull request must add ${RECIPE_PATH}, and the diff does not list it as added.`;
     expect(mergeGate(onboarding({}, { files: [] }), "owner")).toEqual([blocker]);
     expect(mergeGate(onboarding({}, { files: [{ path: RECIPE_PATH, status: "removed", additions: 0, deletions: 12 }] }), "owner")).toEqual([blocker]);
   });

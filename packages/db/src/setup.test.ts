@@ -48,7 +48,7 @@ describeDb("the setup facts on Postgres", () => {
     expect(await loadSetupFacts(pg.db, keys, false, OWNER)).toEqual({
       passkey: false,
       keyBackedUp: false,
-      gitHubApp: false,
+      gitHubApp: false, gitLab: false,
       webhookSecret: false,
       providerConnected: false,
       serverKey: false,

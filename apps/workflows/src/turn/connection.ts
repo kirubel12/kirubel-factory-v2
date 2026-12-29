@@ -1,4 +1,4 @@
-import { type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
+import { type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, repoEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
 import { type ConnectionSecret, loadPinnedRecipe } from "@factory/db";
 import { CREDS_ROOT, driverHost, FACTORY_ROOT, handedLoginSha256, LOGIN_FILE_ABSENT, loginSha256, LoginText, readLoginFileCommand, type TurnAuth, turnPaths } from "@factory/driver/host";
 import type { NetworkPolicy } from "@factory/sandbox";
@@ -17,7 +17,7 @@ export async function jobPolicy(deps: TurnDeps, p: TurnProgress): Promise<JobPol
   const credential = turnCredentialSource(harness, await deps.connections.method(harness), null);
   if (!credential) return { kind: "not_connected" };
   const recipeHosts = p.setup.state === "none" ? [] : recipeEgress(await loadPinnedRecipe(deps.db, p.setup.recipe));
-  return { kind: "ready", policy: withHosts(deps.networkPolicy, [...HARNESSES[harness].egress[credential], ...recipeHosts]), credential };
+  return { kind: "ready", policy: withHosts(deps.networkPolicy, [...HARNESSES[harness].egress[credential], ...repoEgress(p.job.repo), ...recipeHosts]), credential };
 }
 
 /** An allow-list widened by the hosts; an allow-all policy stays as it is. */

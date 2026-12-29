@@ -1,8 +1,8 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/github/git-data.ts and app/changeset/index.ts@21ce196
-import type { RepoFullName } from "@factory/core";
+import type { RepoFullName, RepoHost } from "@factory/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { blobSha, type ChangedFile, type ChangeSet, changeSetDigest, gitHubPaths } from "./changes";
+import { blobSha, type ChangedFile, type ChangeSet, changeSetDigest, hostConfigEdits } from "./changes";
 import { type Fetch, GitHubError, GitSha, gitHubCall, type RetryPolicy, repoPath } from "./http";
 
 export const FactoryBranch = z
@@ -11,7 +11,7 @@ export const FactoryBranch = z
   .refine((branch) => !branch.includes("..") && !branch.endsWith(".") && !branch.endsWith(".lock"), "not a valid branch name");
 
 export const DIGEST_TRAILER = "Factory-Changes";
-const trailerOf = (message: string) => new RegExp(`\n\n${DIGEST_TRAILER}: ([0-9a-f]{64})\n?$`).exec(message)?.[1];
+export const trailerOf = (message: string) => new RegExp(`\n\n${DIGEST_TRAILER}: ([0-9a-f]{64})\n?$`).exec(message)?.[1];
 
 const Person = z.object({ name: z.string(), email: z.string() });
 type Person = z.infer<typeof Person>;
@@ -71,19 +71,19 @@ export interface PushInput {
   retry?: RetryPolicy;
 }
 
-export type PushRefusal = "empty" | "truncated" | "github_files" | "unresolved_markers" | "secret_in_changes" | "head_unknown" | "base_changes_workflows";
+export type PushRefusal = "empty" | "truncated" | "github_files" | "gitlab_ci_files" | "unresolved_markers" | "secret_in_changes" | "head_unknown" | "base_changes_workflows";
 export type Refused = { kind: "refused"; reason: PushRefusal; detail: string };
 export type PushResult = { kind: "pushed"; headSha: string; commit: "created" | "unchanged" } | Refused;
 
 const SECRET_MIN = 8;
 
-export function refusalOf(changes: ChangeSet, text: readonly string[], secrets: readonly Secret[]): Refused | null {
+export function refusalOf(changes: ChangeSet, text: readonly string[], secrets: readonly Secret[], host: RepoHost = "github"): Refused | null {
   if (changes.truncated) return { kind: "refused", reason: "truncated", detail: "the change set passed its limits, so pushing it would drop files" };
   if (changes.files.length === 0) return { kind: "refused", reason: "empty", detail: `nothing differs from ${changes.baseSha}` };
   const leaks = secretsIn(changes, text, secrets);
   if (leaks.length > 0) return { kind: "refused", reason: "secret_in_changes", detail: leaks.join("; ") };
-  const github = gitHubPaths(changes);
-  if (github.length > 0) return { kind: "refused", reason: "github_files", detail: `Files under .github: ${github.join(", ")}` };
+  const config = hostConfigEdits(changes, host);
+  if (config) return { kind: "refused", ...config };
   const marked = changes.markers;
   if (marked.length > 0) return { kind: "refused", reason: "unresolved_markers", detail: `Conflict markers in ${marked.slice(0, 20).join(", ")}` };
   return null;

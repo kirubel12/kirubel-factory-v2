@@ -369,7 +369,7 @@ function Control({ entry, item, job }: { entry: Entry; item: Of<"control">; job:
   const reached = phases.indexOf(control.phase);
   const who =
     control.reason === "pr_closed" ? (
-      "The PR was closed on GitHub, so the factory stopped the job"
+      "The PR was closed by hand, so the factory stopped the job"
     ) : control.reason === "recipe_landed" ? (
       "Main has a recipe now, so the factory stopped the onboarding job"
     ) : (
@@ -437,7 +437,7 @@ const CAUSE_TEXT: Readonly<Record<StoredCause, string>> = {
   conflict: "to resolve a merge conflict",
   merged: "the PR was merged",
   stop: FAILURE_TEXT.stop,
-  closed: "the PR was closed on GitHub",
+  closed: "the PR was closed by hand",
   pr_result: "after the PR step",
   changes: "changes were requested",
   ci_failed: "CI failed",
@@ -464,7 +464,7 @@ function AttemptDivider({ item }: { item: Of<"attempt"> }) {
               <a href={item.pr.url} target="_blank" rel="noreferrer" className="font-medium text-foreground underline-offset-4 hover:underline">
                 PR #{item.pr.number}
               </a>{" "}
-              {item.pr.closedBy === "factory" ? "was closed as superseded." : "was closed on GitHub."}
+              {item.pr.closedBy === "factory" ? "was closed as superseded." : "was closed by hand."}
             </>
           ) : null}{" "}
           The new attempt starts from main on a fresh branch.

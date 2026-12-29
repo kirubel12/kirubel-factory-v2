@@ -1,6 +1,8 @@
 import {
   type Effect,
   effectBackoff,
+  hostOf,
+  notConnectedText,
   type EffectOf,
   type EffectOp,
   type EffectResult,
@@ -23,6 +25,7 @@ import {
 import { failEffect, finishEffect, recordGaveUp, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
 import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
+import { GitLabError, NotOnGitLab } from "@factory/gitlab";
 import { LinearError, type SourceLink } from "@factory/sources/link";
 import { linkOf } from "../sources/links";
 import { isCrash } from "./crash";
@@ -41,6 +44,8 @@ type Perform<Op extends EffectOp> = (ctx: EffectContext, effect: EffectOf<Op>) =
 
 const short = (sha: string) => sha.slice(0, 7);
 
+/** GitHub names the App's bot. On GitLab the factory is the token's user, whom no name tells apart, and the reader knows that user itself. */
+const isFactoryAuthor = (p: JobProgress, author: string) => hostOf(p.job.repo) === "gitlab" || author.endsWith("[bot]");
 
 async function mergePr(ctx: EffectContext, e: EffectOf<"merge_pr">): Promise<EffectResultOf<"merge_pr">> {
   const { reader, p, deps } = ctx;
@@ -56,8 +61,8 @@ async function mergePr(ctx: EffectContext, e: EffectOf<"merge_pr">): Promise<Eff
   const checks = ctx.gate.pr.checks.kind === "read" && ctx.gate.pr.checks.value.kind === "success" ? ctx.gate.pr.checks.value.names : [];
   const message =
     checks.length > 0
-      ? `Merged by Marshal Factory after ${checks.join(", ")} passed at ${short(e.headSha)}.`
-      : `Merged by Marshal Factory at ${short(e.headSha)} on the owner's approval; no CI ran on this repo.`;
+      ? `Merged by Kirubel Factory after ${checks.join(", ")} passed at ${short(e.headSha)}.`
+      : `Merged by Kirubel Factory at ${short(e.headSha)} on the owner's approval; no CI ran on this repo.`;
   const mainBefore = e.method === "rebase" ? await reader.branchHead(repo, ctx.gate.pr.baseRef) : null;
   await deps.crash("before-github-merge");
   const answer = await reader.merge(repo, e.number, { sha: e.headSha, method: e.method, message });
@@ -90,7 +95,7 @@ async function revertPr(ctx: EffectContext, e: EffectOf<"revert_pr">): Promise<E
   }
   const target = await reader.revertTarget(repo, e.number);
   if (!target.merged) return { kind: "refused", reasons: [`#${e.number} is not merged, so there is nothing to revert.`] };
-  const body = [`Main went red at ${short(e.redSha)} after #${e.number} merged: ${e.failed.join(", ")}.`, "Marshal Factory reverts it and merges this PR without waiting for its CI, to restore the code main had before.", "", marker].join("\n");
+  const body = [`Main went red at ${short(e.redSha)} after #${e.number} merged: ${e.failed.join(", ")}.`, "Kirubel Factory reverts it and merges this PR without waiting for its CI, to restore the code main had before.", "", marker].join("\n");
   const created = await reader.revert(repo, target, { title: prTitle(`Revert "${target.title}" (#${e.number})`), body });
   await deps.crash("after-revert-created");
   return { kind: "revert_opened", number: created.number, headSha: created.headSha, found: false };
@@ -115,7 +120,7 @@ async function mergeRevert(ctx: EffectContext, e: EffectOf<"merge_revert">): Pro
   if (!original.complete || !revert.complete) return { kind: "refused", reasons: [`#${e.number} or its revert #${e.revertNumber} changes more files than the factory can check in one run, so a human merges the revert.`] };
   const extra = revert.paths.filter((path) => !original.paths.includes(path));
   if (extra.length > 0) return { kind: "refused", reasons: [`The revert PR #${e.revertNumber} touches files #${e.number} did not: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ` and ${extra.length - 5} more` : ""}.`] };
-  const message = `Reverted by Marshal Factory: main went red at ${short(e.redSha)} (${e.failed.join(", ")}).`;
+  const message = `Reverted by Kirubel Factory: main went red at ${short(e.redSha)} (${e.failed.join(", ")}).`;
   const answer = await reader.merge(repo, e.revertNumber, { sha: e.revertHead, method: e.method, message });
   switch (answer.kind) {
     case "merged":
@@ -131,7 +136,7 @@ async function mergeRevert(ctx: EffectContext, e: EffectOf<"merge_revert">): Pro
 }
 
 export function commentBody(p: JobProgress, e: EffectOf<"pr_comment">): string {
-  const lines = [jobCommentMarker(p.job.id), "**Marshal Factory**", ""];
+  const lines = [jobCommentMarker(p.job.id), "**Kirubel Factory**", ""];
   const d = p.decision;
   const ended = p.merge?.ended.at(-1);
   if (e.event === "reverted" && ended) lines.push(ended.detail);
@@ -152,7 +157,7 @@ async function prComment(ctx: EffectContext, e: EffectOf<"pr_comment">): Promise
   const { p, reader } = ctx;
   if (!p.pr || p.pr.number !== e.number) return { kind: "refused", reasons: [`#${e.number} is not this job's pull request${p.pr ? ` (#${p.pr.number})` : ""}.`] };
   const bot = p.pr.observed?.author;
-  if (!bot?.endsWith("[bot]")) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
+  if (!bot || !isFactoryAuthor(p, bot)) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
   const { commentId, action } = await reader.upsertComment(p.job.repo, e.number, jobCommentMarker(p.job.id), commentBody(p, e), bot);
   return { kind: "commented", commentId, action };
 }
@@ -160,7 +165,7 @@ async function prComment(ctx: EffectContext, e: EffectOf<"pr_comment">): Promise
 export function supersededBody(p: JobProgress, e: EffectOf<"close_pr">): string {
   return [
     supersededMarker(p.job.id),
-    "**Marshal Factory**",
+    "**Kirubel Factory**",
     "",
     `Superseded by attempt ${e.byAttempt}, which starts fresh from main on a new branch. The factory closes this pull request so nobody merges it by mistake. Its branch stays.`,
   ].join("\n");
@@ -170,7 +175,7 @@ async function closePr(ctx: EffectContext, e: EffectOf<"close_pr">): Promise<Eff
   const { p, reader, deps, observed } = ctx;
   if (observed?.number !== e.number) throw new Error(`close effect ${e.id} has no read of #${e.number}`);
   const bot = observed.author;
-  if (!bot.endsWith("[bot]")) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
+  if (!isFactoryAuthor(p, bot)) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
   const answer = await reader.close(p.job.repo, { number: e.number, headSha: e.headSha }, observed, { marker: supersededMarker(p.job.id), body: supersededBody(p, e) }, bot, {
     afterComment: () => deps.crash("after-close-comment"),
   });
@@ -217,8 +222,8 @@ async function runnerOf(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { 
     const link = await linkOf(deps.links, ref.source);
     return link ? { run: () => sourceNote(deps, p, effect, ref, link) } : { unavailable: `${ref.source} is not connected to the factory` };
   }
-  const reader = await deps.prReader();
-  if (!reader) return { unavailable: "no GitHub App is set up" };
+  const reader = await deps.prReader(hostOf(p.job.repo));
+  if (!reader) return { unavailable: notConnectedText(p.job.repo) };
   return { run: () => perform({ deps, p, reader, gate: step.gate, observed: reads.pr ?? reads.branchPr?.found ?? null }, effect) };
 }
 
@@ -238,9 +243,9 @@ function refusalResult(effect: Effect, error: unknown): EffectResult | null {
         ? `The App lacks ${error.needs.join(", ")}: ${error.detail}`
         : error instanceof GraphQLRefused
           ? error.errors.map((e) => e.message).join(" ")
-          : error instanceof LinearError
+          : error instanceof LinearError || error instanceof GitLabError || error instanceof NotOnGitLab
             ? error.message
-          : String(error);
+            : String(error);
   return effect.op === "merge_pr" || effect.op === "merge_revert" ? { kind: "blocked", message } : { kind: "refused", reasons: [message] };
 }
 
@@ -258,8 +263,8 @@ export async function performEffect(deps: JobDeps, p: JobProgress, step: Extract
     return reads;
   }
   const started = deps.clock().getTime();
-  const readsGitHub = effect.op !== "source_note" || sourceRefOf(p.job.id)?.source === "github";
-  const githubGets = async () => (readsGitHub ? (await deps.prReader())?.reads().gets : undefined) ?? reads.githubGets;
+  const readsHost = effect.op !== "source_note" || sourceRefOf(p.job.id)?.source === "github";
+  const githubGets = async () => (readsHost ? (await deps.prReader(effect.op === "source_note" ? "github" : hostOf(p.job.repo)))?.reads().gets : undefined) ?? reads.githubGets;
   let result: EffectResult;
   try {
     result = await runner.run();

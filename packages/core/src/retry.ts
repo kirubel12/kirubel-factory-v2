@@ -58,6 +58,8 @@ const OUTCOME_TEXT: Readonly<Record<TurnOutcome, string>> = {
   stopped_deadline: "the turn ran past its deadline",
   failed_no_github_app: "no GitHub App was set up",
   failed_github_not_installed: "the GitHub App was not installed on the repository",
+  failed_no_gitlab: "GitLab was not connected",
+  failed_gitlab_no_access: "the GitLab token could not reach the project",
   failed_not_connected: "the job's harness was not connected",
   failed_setup: "the repository's setup failed",
 };
@@ -67,7 +69,7 @@ export function failureText(failure: Pick<RetryRecord["failure"], "cause" | "out
     case "stop":
       return "the owner stopped it";
     case "closed":
-      return "its pull request was closed on GitHub";
+      return "its pull request was closed by hand";
     case "report":
       return "the agent reported that it could not do the task";
     case "watchdog":

@@ -67,7 +67,7 @@ describeDb("advanceJob against Postgres", () => {
       followTurn: async () => {},
       publicUrl: async () => null,
       prReader,
-      links: sourceLinks(pg.db, { github: prReader, linear: async () => null }),
+      links: sourceLinks(pg.db, { github: () => prReader("github"), linear: async () => null }),
       crash: noJobCrash,
       clock: () => new Date(),
       sleep: async () => {},

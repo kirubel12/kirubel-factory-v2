@@ -166,6 +166,7 @@ describe("the board", () => {
       pr: { headSha: head, draft: false, mergeable: "mergeable", checks: { kind: "read", value: { kind: "success", names: ["test"] } }, bugbot: { state: "pending" }, baseRef: "main", author: "marshal-factory[bot]", reviews: [], files: [], filesTruncated: false },
       headOwned: true,
       purpose: "work",
+      host: "github",
       assessment: { recommendation: "merge", interpretation: "Rename it.", assumptions: [], confidence: { confident: true } },
       limits: [],
       refused: null,

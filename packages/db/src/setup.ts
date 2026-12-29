@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { baseSnapshotPhase, type SetupFacts } from "@factory/core";
 import { newestBaseSnapshotOverview } from "./base-snapshots";
 import { listConnections } from "./connections";
+import { gitLabConnectionInfo } from "./gitlab-connection";
 import { storedGitHubApp, webhookSecret } from "./github-app";
 import type { Queryable } from "./pool";
 import { listRepos } from "./repos";
@@ -11,8 +12,9 @@ import { jobs, passkeys } from "./schema";
 import type { SealingKeys } from "./sealed";
 
 export async function loadSetupFacts(db: Queryable, keys: SealingKeys, serverKey: boolean, userId: string): Promise<SetupFacts> {
-  const [app, secret, connections, overview, repos, job, passkey, linear, slack, keyBackup] = await Promise.all([
+  const [app, gitLab, secret, connections, overview, repos, job, passkey, linear, slack, keyBackup] = await Promise.all([
     storedGitHubApp(db),
+    gitLabConnectionInfo(db),
     webhookSecret(db, keys),
     listConnections(db),
     newestBaseSnapshotOverview(db),
@@ -27,6 +29,7 @@ export async function loadSetupFacts(db: Queryable, keys: SealingKeys, serverKey
     passkey: passkey.length > 0,
     keyBackedUp: keyBackup !== null,
     gitHubApp: app !== null,
+    gitLab: gitLab !== null,
     webhookSecret: secret !== null,
     providerConnected: connections.length > 0,
     serverKey,

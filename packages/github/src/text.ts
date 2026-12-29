@@ -17,7 +17,7 @@ export function neutralize(text: string): string {
   );
 }
 
-const HEADER = "> [!NOTE]\n> Written by the Marshal Factory agent. Mentions and issue-closing keywords below are disabled.\n\n";
+const HEADER = "> [!NOTE]\n> Written by the Kirubel Factory agent. Mentions and issue-closing keywords below are disabled.\n\n";
 const FOOTER = "\n\n---\n_End of the agent's text._";
 
 const clip = (text: string, max: number) => {
@@ -26,9 +26,9 @@ const clip = (text: string, max: number) => {
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 };
 
-export const prTitle = (title: string) => clip(neutralize(title), PR_TITLE_MAX);
+export const prTitle = (title: string, disarm: (text: string) => string = neutralize) => clip(disarm(title), PR_TITLE_MAX);
 
-export const prBody = (body: string, factorySection = "") => {
+export const prBody = (body: string, factorySection = "", disarm: (text: string) => string = neutralize) => {
   const head = factorySection ? `${factorySection}\n\n${HEADER}` : HEADER;
-  return `${head}${clip(neutralize(body), PR_BODY_MAX - head.length - FOOTER.length)}${FOOTER}`;
+  return `${head}${clip(disarm(body), PR_BODY_MAX - head.length - FOOTER.length)}${FOOTER}`;
 };

@@ -31,7 +31,7 @@ export default async function EncryptionKeySetup() {
     >
       <h1 className="sr-only">Back up the encryption key</h1>
       <p className="text-pretty text-muted-foreground text-sm">
-        The factory seals provider credentials, the GitHub App&apos;s keys, repository secrets and the Slack and Linear connections with one key. Render generated it on the first deploy and keeps the only copy.
+        The factory seals provider credentials, the GitHub App&apos;s keys, repository secrets and the GitLab, Slack and Linear connections with one key. Render generated it on the first deploy and keeps the only copy.
       </p>
       <ConnectionCard
         data-key-backup-card

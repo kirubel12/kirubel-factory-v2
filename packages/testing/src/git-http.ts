@@ -3,6 +3,36 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 
+/** Real git behind one HTTP request. `pathInfo` is the repository's path under `root`, and what follows it. */
+export async function gitHttpBackend(root: string, request: Request, pathInfo = new URL(request.url).pathname): Promise<Response> {
+  const child = Bun.spawn(["git", "http-backend"], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      GIT_PROJECT_ROOT: root,
+      GIT_HTTP_EXPORT_ALL: "1",
+      PATH_INFO: pathInfo,
+      QUERY_STRING: new URL(request.url).search.slice(1),
+      REQUEST_METHOD: request.method,
+      CONTENT_TYPE: request.headers.get("content-type") ?? "",
+      REMOTE_USER: "x-access-token",
+    },
+    stdin: request.body ? new Uint8Array(await request.arrayBuffer()) : "ignore",
+    stdout: "pipe",
+  });
+  const out = Buffer.from(await new Response(child.stdout).arrayBuffer());
+  const split = out.indexOf("\r\n\r\n");
+  const headers = new Headers();
+  let status = 200;
+  for (const line of out.subarray(0, split).toString().split("\r\n")) {
+    const colon = line.indexOf(":");
+    const name = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    if (name.toLowerCase() === "status") status = Number(value.split(" ")[0]);
+    else headers.append(name, value);
+  }
+  return new Response(out.subarray(split + 4), { status, headers });
+}
+
 const run = (cwd: string, ...args: string[]) => {
   const result = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stderr: "pipe", env: { ...process.env } });
   if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
@@ -38,7 +68,7 @@ export class GitHttpRepo {
         const authorized = request.headers.get("authorization") === expected;
         this.requests.push({ authorized });
         if (!authorized) return new Response("", { status: 401, headers: { "www-authenticate": 'Basic realm="test"' } });
-        return this.backend(request);
+        return gitHttpBackend(this.dir, request);
       },
     });
   }
@@ -61,36 +91,6 @@ export class GitHttpRepo {
 
   get cloneUrl(): string {
     return `http://x-access-token:${this.token}@127.0.0.1:${this.server.port}/${this.name}.git`;
-  }
-
-  private async backend(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    const child = Bun.spawn(["git", "http-backend"], {
-      env: {
-        PATH: process.env.PATH ?? "",
-        GIT_PROJECT_ROOT: this.dir,
-        GIT_HTTP_EXPORT_ALL: "1",
-        PATH_INFO: url.pathname,
-        QUERY_STRING: url.search.slice(1),
-        REQUEST_METHOD: request.method,
-        CONTENT_TYPE: request.headers.get("content-type") ?? "",
-        REMOTE_USER: "x-access-token",
-      },
-      stdin: request.body ? new Uint8Array(await request.arrayBuffer()) : "ignore",
-      stdout: "pipe",
-    });
-    const out = Buffer.from(await new Response(child.stdout).arrayBuffer());
-    const split = out.indexOf("\r\n\r\n");
-    const headers = new Headers();
-    let status = 200;
-    for (const line of out.subarray(0, split).toString().split("\r\n")) {
-      const colon = line.indexOf(":");
-      const name = line.slice(0, colon).trim();
-      const value = line.slice(colon + 1).trim();
-      if (name.toLowerCase() === "status") status = Number(value.split(" ")[0]);
-      else headers.append(name, value);
-    }
-    return new Response(out.subarray(split + 4), { status, headers });
   }
 
   dispose(): void {

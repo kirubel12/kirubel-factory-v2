@@ -45,6 +45,6 @@ export function routeRepo(name: string, registered: readonly RepoFullName[]): Re
   const wanted = name.trim().toLowerCase();
   const exact = registered.find((repo) => repo.toLowerCase() === wanted);
   if (exact || wanted.includes("/")) return exact ?? null;
-  const short = registered.filter((repo) => repo.slice(repo.indexOf("/") + 1).toLowerCase() === wanted);
+  const short = registered.filter((repo) => repo.slice(repo.lastIndexOf("/") + 1).toLowerCase() === wanted);
   return short.length === 1 ? short[0]! : null;
 }

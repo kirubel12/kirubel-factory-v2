@@ -10,6 +10,7 @@ import {
   planChecks,
   type Recipe,
   recipeEgress,
+  repoEgress,
   runChecks as runPlannedChecks,
   type SandboxId,
   SHA,
@@ -134,11 +135,11 @@ function sandboxRunner(deps: ChecksDeps, sandboxId: SandboxId, key: string, secr
   };
 }
 
-async function checksSandbox(deps: ChecksDeps, name: string, recipe: Recipe, warm: WarmFor): Promise<SandboxId> {
+async function checksSandbox(deps: ChecksDeps, name: string, recipe: Recipe, warm: NonNullable<WarmFor>): Promise<SandboxId> {
   const [alive] = await deps.sandboxes.listFirstPage({ name, status: ALIVE });
   let sandbox = alive;
   if (!sandbox) {
-    const spec = { name, networkPolicy: withHosts(deps.networkPolicy, recipeEgress(recipe)), env: {}, idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS, timeoutSeconds: CHECKS_SANDBOX_TIMEOUT_SECONDS };
+    const spec = { name, networkPolicy: withHosts(deps.networkPolicy, [...repoEgress(warm.repo), ...recipeEgress(recipe)]), env: {}, idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS, timeoutSeconds: CHECKS_SANDBOX_TIMEOUT_SECONDS };
     const made = await createFromReadySnapshot(deps, spec, warm);
     if (made.kind === "no_snapshot") throw new Error("no ready base snapshot to start the checks sandbox from");
     sandbox = made.sandbox;

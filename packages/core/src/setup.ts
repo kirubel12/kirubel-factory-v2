@@ -12,6 +12,7 @@ export interface SetupFacts {
   passkey: boolean;
   keyBackedUp: boolean;
   gitHubApp: boolean;
+  gitLab: boolean;
   webhookSecret: boolean;
   providerConnected: boolean;
   serverKey: boolean;
@@ -69,7 +70,10 @@ const LINEAR: Record<SourceSetupState, Progress> = {
   connected: { state: "done" },
 };
 
-const STEPS: readonly { id: SetupStepId; title: string; href?: string; action?: string; optional?: boolean; progress: (facts: SetupFacts) => Progress }[] = [
+/** A factory on GitLab alone needs no GitHub App. */
+const onGitLab = (facts: SetupFacts) => facts.gitLab;
+
+const STEPS: readonly { id: SetupStepId; title: string; href?: string; action?: string; optional?: boolean | ((facts: SetupFacts) => boolean); progress: (facts: SetupFacts) => Progress }[] = [
   { id: "sign_in", title: "Sign in as the owner", progress: () => ({ state: "done" }) },
   { id: "passkey", title: "Add a passkey", href: "/settings/account", action: "Add passkey", progress: (facts) => doneWhen(facts.passkey, "It signs you in when GitHub is unavailable.") },
   {
@@ -79,12 +83,13 @@ const STEPS: readonly { id: SetupStepId; title: string; href?: string; action?: 
     action: "Back up key",
     progress: (facts) => doneWhen(facts.keyBackedUp, "Render keeps the only copy. Without it, every sealed credential is lost."),
   },
-  { id: "github_app", title: "Create the GitHub App", href: "/setup/github-app", action: "Create GitHub App", progress: (facts) => doneWhen(facts.gitHubApp, "The factory pushes branches and opens PRs as this App.") },
+  { id: "github_app", title: "Create the GitHub App", href: "/setup/github-app", action: "Create GitHub App", optional: onGitLab, progress: (facts) => doneWhen(facts.gitHubApp, "The factory pushes branches and opens PRs as this App.") },
   {
     id: "install_app",
     title: "Install the App on repositories",
     href: "/setup/github-app",
     action: "Install App",
+    optional: onGitLab,
     // The manifest has GitHub create the webhook, pointed here with a secret the callback stores, so the owner configures nothing.
     progress: (facts) => (facts.gitHubApp ? doneWhen(facts.webhookSecret, "Pick the repositories the factory may work on.") : { state: "todo", detail: "Create the GitHub App first.", blocked: true }),
   },
@@ -96,14 +101,18 @@ const STEPS: readonly { id: SetupStepId; title: string; href?: string; action?: 
     progress: (facts) => doneWhen(facts.providerConnected || facts.serverKey, "An API key or a subscription login, or ANTHROPIC_API_KEY on factory-web."),
   },
   { id: "base_snapshot", title: "Wait for the base Render sandbox snapshot", href: "/health", action: "Open Health", progress: (facts) => BASE_SNAPSHOT[facts.baseSnapshot] },
-  { id: "repo", title: "Add a repository", href: "/repos", action: "Add repository", progress: (facts) => doneWhen(facts.enabledRepo, "Any repository the GitHub App is installed on.") },
+  { id: "repo", title: "Add a repository", href: "/repos", action: "Add repository", progress: (facts) => doneWhen(facts.enabledRepo, "Any repository the GitHub App is installed on, or a GitLab project you maintain.") },
   { id: "first_job", title: "File the first job", href: "/", action: "File a job", progress: (facts) => doneWhen(facts.anyJob, "Describe a task on the dashboard home.") },
   { id: "linear", title: "Connect Linear", href: "/setup/linear", action: "Connect Linear", optional: true, progress: (facts) => LINEAR[facts.linear] },
   { id: "slack", title: "Connect Slack", href: "/setup/slack", action: "Connect Slack", optional: true, progress: (facts) => SLACK[facts.slack] },
 ];
 
 export function setupChecklist(facts: SetupFacts): SetupStep[] {
-  return STEPS.map(({ progress, ...step }) => ({ ...step, ...progress(facts) }));
+  return STEPS.map(({ progress, optional, ...step }) => {
+    const at = progress(facts);
+    const extra = typeof optional === "function" ? at.state === "todo" && optional(facts) : optional;
+    return { ...step, ...(extra ? { optional: true } : {}), ...at };
+  });
 }
 
 /** The first required step left, which the setup page and Home point the owner at. Null once the factory is ready. */

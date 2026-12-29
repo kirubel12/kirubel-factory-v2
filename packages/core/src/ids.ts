@@ -22,10 +22,15 @@ export const jobPath = (job: string) => `/jobs/${encodeURIComponent(job)}`;
 
 export const sourceOf = (id: JobId): Source => Source.parse(id.slice(0, id.indexOf(":")));
 
+const GITHUB_REPO = String.raw`[\w.-]+/[\w.-]+`;
+const GITLAB_SEGMENT = String.raw`(?!\.{1,2}(?:/|$))[\w.-]+`;
+const REPO = new RegExp(`^(?:${GITHUB_REPO}|gitlab:${GITLAB_SEGMENT}(?:/${GITLAB_SEGMENT})+)$`);
+
+/** `owner/name` on GitHub, and `gitlab:group/subgroup/project` on gitlab.com, so one name on both hosts never clashes. */
 export const RepoFullName = z
   .string()
   .max(200)
-  .regex(/^[\w.-]+\/[\w.-]+$/, "expected owner/name")
+  .regex(REPO, "expected owner/name or gitlab:group/project")
   .brand<"RepoFullName">();
 export type RepoFullName = z.infer<typeof RepoFullName>;
 

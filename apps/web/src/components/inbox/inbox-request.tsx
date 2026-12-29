@@ -1,6 +1,6 @@
 "use client";
 
-import { ANSWER_TEXT_MAX, type BoardCard, type CardQuestion, dismissibleItemOf, FAILURE_CAUSES, type FailureCause, type InboxItem, type JobActions, jobActions, jobPath, MESSAGE_TEXT_MAX, NOTE_MAX } from "@factory/core";
+import { hostLabel, ANSWER_TEXT_MAX, type BoardCard, type CardQuestion, dismissibleItemOf, FAILURE_CAUSES, type FailureCause, type InboxItem, type JobActions, jobActions, jobPath, MESSAGE_TEXT_MAX, NOTE_MAX } from "@factory/core";
 import { PR_FAILURE_HINTS, StoredPrFailure } from "@factory/events";
 import { ChevronRightIcon, GitMergeIcon, GitPullRequestIcon, RotateCcwIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
@@ -44,7 +44,7 @@ function failedDetail(card: BoardCard): string {
     const text = outcomeText(card.attention.outcome, card.repo);
     return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
   }
-  if (card.attention?.kind === "closed") return "The PR was closed on GitHub.";
+  if (card.attention?.kind === "closed") return `The PR was closed on ${hostLabel(card.repo)}.`;
   return isFailureCause(card.stageCause) ? `${FAILURE_TEXT[card.stageCause]}.` : "The job failed.";
 }
 
@@ -235,7 +235,7 @@ function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts
       body: (
         <p className="flex items-center gap-2 text-muted-foreground text-xs" aria-live="polite">
           <Spinner className="size-3.5" />
-          {retryWaitOf({ stage: card.stage, attempt: card.attempt, retrying: card.acts.retryOpen, prDispatched: card.prDispatched || card.pr !== null })}
+          {retryWaitOf({ stage: card.stage, attempt: card.attempt, retrying: card.acts.retryOpen, host: hostLabel(card.repo), prDispatched: card.prDispatched || card.pr !== null })}
         </p>
       ),
       actions: null,

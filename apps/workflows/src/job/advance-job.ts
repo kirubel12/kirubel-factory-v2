@@ -2,6 +2,7 @@ import { freshRunMemory, JobId, type RunMemory, nextJobStep, type WaitReason } f
 import { dropWake, isPruned, loadJobProgress, recordReactorFailure, recordReactorRecovered, scheduleWake } from "@factory/db";
 import type { PrReader } from "@factory/github";
 import { z } from "zod";
+import { onceByHost } from "../host-reader";
 import type { JobDeps } from "./deps";
 import { crashingHook, isCrash } from "./crash";
 import { performJobStep } from "./perform";
@@ -18,9 +19,12 @@ export const MAX_STEPS_PER_RUN = 20;
 export const SHORT_WAIT = { minMs: 250, stepMs: 5_000, perRunMs: 60_000 } as const;
 
 export async function advanceJob(given: JobDeps, input: AdvanceInput): Promise<AdvanceResult> {
-  let reader: PrReader | null = null;
-  let made: Promise<PrReader | null> | undefined;
-  const deps: JobDeps = { ...given, crash: crashingHook(given.crash), prReader: () => (made ??= given.prReader().then((r) => (reader = r))) };
+  const readers: PrReader[] = [];
+  const deps: JobDeps = { ...given, crash: crashingHook(given.crash), prReader: onceByHost(async (host) => {
+    const reader = await given.prReader(host);
+    if (reader) readers.push(reader);
+    return reader;
+  }) };
   const at = { step: "load" };
   try {
     return await advance(deps, input, at);
@@ -28,7 +32,7 @@ export async function advanceJob(given: JobDeps, input: AdvanceInput): Promise<A
     if (!isCrash(error)) await recordFailure(deps, input.job, at.step, error);
     throw error;
   } finally {
-    if (reader) deps.log("github.reads", { job: input.job, ...(reader as PrReader).reads() });
+    for (const reader of readers) deps.log("github.reads", { job: input.job, ...reader.reads() });
   }
 }
 

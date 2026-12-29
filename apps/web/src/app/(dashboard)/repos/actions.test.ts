@@ -2,7 +2,8 @@ import { actorOf, RepoFullName, type TaskName, type TaskStarter } from "@factory
 import { createDatabase, type Database, listActivity, listRepos, listRepoSecrets, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { type GitHubApp, gitHubApp } from "@factory/github";
-import { describeDb, FakeGitHub, freshDatabase, type TestDatabase } from "@factory/testing";
+import { gitLabClient } from "@factory/gitlab";
+import { describeDb, FakeGitHub, FakeGitLab, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -39,10 +40,13 @@ mock.module("../../../services", () => ({
   sealingKey: () => KEYS,
 }));
 mock.module("../../../github/app", () => ({ storedApp: async () => app }));
+let gitlab: FakeGitLab | null = null;
+mock.module("../../../gitlab/client", () => ({ storedGitLab: async () => (gitlab ? gitLabClient(gitlab.token, { fetch: gitlab.fetch }) : null) }));
 const revalidated: string[] = [];
 mock.module("next/cache", () => ({ revalidatePath: (path: string) => void revalidated.push(path) }));
 
 const { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled, setSecretChecks } = await import("./actions");
+const { reachableRepos } = await import("./reach");
 
 const IDLE = { kind: "idle" } as const;
 const savedNote = (name: string) => ({ kind: "saved" as const, message: `${name} saved for acme/web. Jobs that start from now on get it; its value is not shown again.` });
@@ -164,6 +168,33 @@ describeDb("the Repositories page's actions", () => {
     app = gitHubApp({ appId: github.appId, privateKey: github.privateKey }, { fetch: async () => Response.json({ message: "down" }, { status: 503 }) });
     expect(await redirectOf(addRepository(form({ repo: "acme/web" })))).toBe("/repos?result=unreachable&repo=acme%2Fweb");
     expect(await registered()).toEqual([]);
+  });
+
+  test("a GitLab project adds with no GitHub App stored, beside a GitHub repo of the same name, and only while the token maintains it", async () => {
+    app = null;
+    expect(await redirectOf(addRepository(form({ repo: "gitlab:acme/web" })))).toBe("/repos?result=no_app&repo=gitlab%3Aacme%2Fweb");
+    gitlab = new FakeGitLab();
+    try {
+      gitlab.seedProject("acme/web", { "README.md": "web\n" });
+      gitlab.seedProject("acme/readonly", { "README.md": "web\n" }, { role: 30 });
+      expect(await reachableRepos()).toEqual({ github: { kind: "not_connected" }, gitlab: { kind: "listed", complete: true, repos: [{ fullName: RepoFullName.parse("gitlab:acme/web"), private: null }] } });
+      expect(await redirectOf(addRepository(form({ repo: "gitlab:acme/web" })))).toBe("/repos?result=added&repo=gitlab%3Aacme%2Fweb");
+      expect(await redirectOf(addRepository(form({ repo: "gitlab:acme/readonly" })))).toBe("/repos?result=not_reachable&repo=gitlab%3Aacme%2Freadonly");
+      expect(starts).toMatchObject([{ task: "syncRepo", args: [{ repo: "gitlab:acme/web" }] }]);
+
+      app = gitHubApp({ appId: github.appId, privateKey: github.privateKey }, { fetch: github.fetch });
+      await redirectOf(addRepository(form({ repo: "acme/web" })));
+      expect((await listRepos(database!.db)).map((row) => [row.fullName as string, row.policy.autonomy])).toEqual([["acme/web", "auto"], ["gitlab:acme/web", "off"]]);
+
+      gitlab.failures.push({ status: 503 });
+      const reach = await reachableRepos();
+      expect([reach.github.kind, reach.gitlab.kind], "one host down hides nothing of the other").toEqual(["listed", "unreachable"]);
+      gitlab.failures.push({ status: 503 });
+      expect(await redirectOf(addRepository(form({ repo: "gitlab:acme/web" })))).toContain("result=unreachable");
+    } finally {
+      gitlab.dispose();
+      gitlab = null;
+    }
   });
 
   test("Disable and Enable flip a registered repo", async () => {

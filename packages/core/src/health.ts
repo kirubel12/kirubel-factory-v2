@@ -147,7 +147,7 @@ const HOOK: Record<HookReading, Finding | null> = {
 
 function sources(r: HealthReadings): SectionHealth {
   const github = r.sources.find((source) => source.source === "github");
-  return sectionOf([HOOK[r.hook], github?.last ? null : warn("GitHub has delivered nothing yet.")]);
+  return sectionOf([HOOK[r.hook], !github || github.last ? null : warn("GitHub has delivered nothing yet.")]);
 }
 
 function connections(r: HealthReadings): SectionHealth {

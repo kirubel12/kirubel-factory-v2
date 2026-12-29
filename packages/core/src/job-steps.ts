@@ -3,6 +3,7 @@ import { COMMAND_POLL_MS, COMMAND_STOP_DEADLINE_MS, type CommandId, type Command
 import type { ControlId, ControlKind } from "./controls";
 import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectOf, type EffectView, isOpenEffect, mergedByFactory, mergeEffectId, nextEffectAttempt, NOTE_LIMITS, noteEffectId, revertEffectId, revertMergeEffectId, type SourceNote } from "./effects";
 import { AttemptNumber, type JobId, type RepoFullName, type SandboxId, type TurnId } from "./ids";
+import { hostLabel, hostOf, pullUrlOf } from "./repo-host";
 import { type Autonomy, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, decideMerge, DEFAULT_NO_CI_GRACE_MS, MERGE_METHOD, type MergeInput, type MergeMethod, type MergeVerdict, refusedReason } from "./merge-decision";
 import { purposeOf } from "./onboarding";
 import type { ReactorFailure } from "./reactor-failure";
@@ -34,6 +35,8 @@ export const JOB_LIMITS = {
   webhooksQuietMs: 2 * 3_600_000,
   /** The read of a PR waiting for its owner, of a failed job's open PR, and of a PR GitHub would not show. */
   quietPrPollMs: 60 * 60_000,
+  /** GitLab sends the factory no webhook, so an open merge request is read this often to see a merge or a close. */
+  gitLabPrPollMs: 10 * 60_000,
   freshHeadMs: 15 * 60_000,
   failedPrWatchMs: 7 * 24 * 3_600_000,
   ciFixRounds: 3,
@@ -405,7 +408,7 @@ export function decideRetry(p: JobProgress, reads: RunMemory, now: Date): JobSte
       if (result.kind === "already_closed") return open({ number: close.effect.number, by: "human" });
       if (result.kind === "refused") return refuse("close_refused", result.reasons.join(" "));
       if (p.pr) return null;
-      return refuse("close_refused", `#${close.effect.number} was merged on GitHub before the factory could close it. Press Retry again to start a new attempt anyway.`);
+      return refuse("close_refused", `#${close.effect.number} was merged on ${hostLabel(p.job.repo)} before the factory could close it. Press Retry again to start a new attempt anyway.`);
     }
     const due = nextEffectAttempt(close.state, reads.runId, now);
     if (due.kind === "give_up") return { kind: "give_up_effect", effect: close.effect, attempt: due.attempt, error: due.error };
@@ -427,7 +430,7 @@ export function decideRetry(p: JobProgress, reads: RunMemory, now: Date): JobSte
   if (!close) {
     if (read.state === "merged") return null;
     if (read.state === "closed") return open({ number: read.number, by: "human" });
-    if (!p.attempt.ownedHeads.has(read.headSha)) return refuse("pr_not_owned", `#${read.number} has commits the factory did not push (head ${read.headSha.slice(0, 7)}). Close it on GitHub, then press Retry again.`);
+    if (!p.attempt.ownedHeads.has(read.headSha)) return refuse("pr_not_owned", `#${read.number} has commits the factory did not push (head ${read.headSha.slice(0, 7)}). Close it on ${hostLabel(p.job.repo)}, then press Retry again.`);
   }
   if (!affordableGets(reads, EFFECT_GETS.close_pr)) return wait(later(now, JOB_LIMITS.busyPrPollMs), "effect");
   const effect: EffectOf<"close_pr"> = close?.effect.op === "close_pr" ? close.effect : { op: "close_pr", id: closeEffectId(p.job.id, read.number, request.requestId), number: read.number, headSha: read.headSha, reason: "superseded", byAttempt: AttemptNumber.parse(p.attempt.n + 1) };
@@ -455,7 +458,7 @@ function notesHold(p: JobProgress, reads: RunMemory, now: Date): boolean {
   );
 }
 
-const pullUrl = (p: JobProgress, number: number) => (p.pr?.number === number ? p.pr.url : `https://github.com/${p.job.repo}/pull/${number}`);
+const pullUrl = (p: JobProgress, number: number) => (p.pr?.number === number ? p.pr.url : pullUrlOf(p.job.repo, number));
 
 const closeOf = (p: JobProgress, requestId: string) =>
   [...p.effects.values()].find((v): v is EffectView & { effect: EffectOf<"close_pr"> } => v.effect.op === "close_pr" && v.effect.id === closeEffectId(p.job.id, v.effect.number, requestId));
@@ -651,7 +654,9 @@ export function decideVerdict(p: JobProgress, reads: RunMemory, now: Date): JobS
 
 function decideLoops(p: JobProgress, read: PrObservation, reads: RunMemory, now: Date): JobStep | null {
   if (!p.attempt.ownedHeads.has(read.headSha) || read.checks.kind !== "read") return null;
-  return decideConflict(p, read, now) ?? decideCiFix(p, read, reads, now) ?? decideReview(p, read, reads, now);
+  const conflict = decideConflict(p, read, now);
+  if (conflict || hostOf(p.job.repo) === "gitlab") return conflict;
+  return decideCiFix(p, read, reads, now) ?? decideReview(p, read, reads, now);
 }
 
 function verdictAt(p: JobProgress, { pr, read }: { pr: PrView; read: PrObservation }, reads: RunMemory, now: Date): JobStep {
@@ -663,8 +668,9 @@ function verdictAt(p: JobProgress, { pr, read }: { pr: PrView; read: PrObservati
   if (p.decision?.fingerprint !== fingerprint) return { kind: "record", fact: { kind: "merge_decided", headSha: read.headSha, verdict, fingerprint } };
   if (read.mergeable === "unknown") return mergeabilityWait(now.getTime() + MERGEABILITY_POLL.thenMs);
   const seenAt = pr.headSeenAt.get(read.headSha) ?? read.at;
-  if (verdict.outcome === "pending" || (p.attempt.ownedHeads.has(read.headSha) && read.checks.kind === "read" && read.checks.value.kind === "pending")) return wait(ciWakeAt(p, read, seenAt, now), "ci");
-  const quiet = wait(later(now, now.getTime() - seenAt.getTime() < JOB_LIMITS.freshHeadMs ? ciPollMs(p, now) : JOB_LIMITS.quietPrPollMs), "owner");
+  if (verdict.outcome === "pending" || (hostOf(p.job.repo) === "github" && p.attempt.ownedHeads.has(read.headSha) && read.checks.kind === "read" && read.checks.value.kind === "pending")) return wait(ciWakeAt(p, read, seenAt, now), "ci");
+  const quietMs = hostOf(p.job.repo) === "gitlab" ? JOB_LIMITS.gitLabPrPollMs : now.getTime() - seenAt.getTime() < JOB_LIMITS.freshHeadMs ? ciPollMs(p, now) : JOB_LIMITS.quietPrPollMs;
+  const quiet = wait(later(now, quietMs), "owner");
   const why = verdict.outcome === "handover" ? (verdict.blockers[0] ?? verdict.reasons[0]) : undefined;
   return why ? { ...quiet, handover: why } : quiet;
 }
@@ -698,6 +704,7 @@ export function ciWakeAt(p: Pick<JobProgress, "webhooks" | "policy">, read: PrOb
 export function mergeInputOf(p: JobProgress, read: PrObservation, now: Date): MergeInput {
   const seenAt = p.pr?.headSeenAt.get(read.headSha) ?? read.at;
   return {
+    host: hostOf(p.job.repo),
     pr: read,
     headOwned: p.attempt.ownedHeads.has(read.headSha),
     assessment: p.pr?.assessments.get(read.headSha) ?? null,
@@ -811,7 +818,8 @@ const editsWaitForATurn = (p: JobProgress) =>
   p.commands.unpushed.length > 0 || p.intents.controls.some((c) => c.kind === "steer" && c.reason === "owner" && !c.settled && !steerApplied(c, p.attempt.turns));
 
 export function wantedComment(p: JobProgress): Extract<Effect, { op: "pr_comment" }> | null {
-  if (!p.pr) return null;
+  // Its verdict on GitLab is always "review and merge it here", which a comment on the merge request would only repeat.
+  if (!p.pr || hostOf(p.job.repo) === "gitlab") return null;
   const number = p.pr.number;
   if (p.merge?.via === "factory" && p.merge.sha) {
     const ended = p.merge.ended.at(-1);

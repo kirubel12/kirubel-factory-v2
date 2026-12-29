@@ -1,6 +1,6 @@
 "use client";
 
-import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
+import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, GITLAB_AUTONOMY_REASON, HARNESS_IDS, HARNESSES, type HarnessId, hostOf, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
@@ -100,6 +100,7 @@ export function RepoPolicyForm({
   save?: typeof saveRepoPolicy;
 }) {
   const id = useId();
+  const mergesHere = hostOf(repo) !== "gitlab";
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   /** The request id the next save sends, and the values it was last sent with while no answer has confirmed it. */
@@ -187,13 +188,13 @@ export function RepoPolicyForm({
         <Field inert={pending}>
           <FieldLabel htmlFor={`${id}-autonomy`}>Autonomy</FieldLabel>
           <NativeSelect id={`${id}-autonomy`} name="autonomy" className="w-full" value={autonomy} {...invalid("autonomy")} onChange={(event) => setAutonomy(event.target.value as Autonomy)}>
-            {AUTONOMY_LEVELS.map((level) => (
+            {(mergesHere ? AUTONOMY_LEVELS : (["off"] as const)).map((level) => (
               <NativeSelectOption key={level} value={level}>
                 {AUTONOMY_LABEL[level]}
               </NativeSelectOption>
             ))}
           </NativeSelect>
-          <FieldDescription>{AUTONOMY_HINT[autonomy]}</FieldDescription>
+          <FieldDescription>{mergesHere ? AUTONOMY_HINT[autonomy] : GITLAB_AUTONOMY_REASON}</FieldDescription>
           {fieldError("autonomy")}
         </Field>
         <Field>
@@ -239,7 +240,7 @@ export function RepoPolicyForm({
           <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : "Harness default lets the harness pick."}</FieldDescription>
           {fieldError("defaultModel")}
         </Field>
-        <Field inert={pending} className="flex-row gap-3 sm:col-span-2">
+        {mergesHere ? <Field inert={pending} className="flex-row gap-3 sm:col-span-2">
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={loaded.start.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
           <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>
@@ -254,7 +255,7 @@ export function RepoPolicyForm({
               </Collapsible>
             </FieldDescription>
           </div>
-        </Field>
+        </Field> : null}
       </div>
       {stale ? (
         <div role="alert" className="flex items-center gap-3 rounded-lg bg-destructive/8 py-1.5 ps-3 pe-1.5 text-destructive-foreground text-xs">
