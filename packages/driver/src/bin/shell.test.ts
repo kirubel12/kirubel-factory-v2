@@ -85,7 +85,7 @@ describe("writeCredentials", () => {
 
   test("a file credential is written 0600 in a 0700 dir at the profile's path, and rewriting it is idempotent", () => {
     const root = mkdtempSync(`${tmpdir()}/creds-`);
-    for (const [harness, path] of [["codex", "codex/auth.json"], ["cursor", "cursor/cursor/auth.json"], ["grok", "grok/auth.json"], ["antigravity", "antigravity/antigravity-cli/antigravity-oauth-token-unified"]] as const) {
+    for (const [harness, path] of [["codex", "codex/auth.json"], ["cursor", "cursor/cursor/auth.json"], ["grok", "grok/auth.json"], ["antigravity", "antigravity/antigravity-cli/antigravity-oauth-token"]] as const) {
       const input: TurnInput = { ...base, harness, auth: { kind: "file", text: LOGIN } };
       writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], input, null);
       writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], input, null);
@@ -103,7 +103,7 @@ describe("writeCredentials", () => {
       mkdirSync(`${root}/${harness}/conversations`);
       writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], { ...input, auth: { kind: "file", text: "{}" } }, null);
     }
-    expect(readFileSync(`${root}/antigravity/antigravity-cli/antigravity-oauth-token-unified`, "utf8")).toBe("{}");
+    expect(readFileSync(`${root}/antigravity/antigravity-cli/antigravity-oauth-token`, "utf8")).toBe("{}");
     expect(existsSync(`${root}/antigravity/conversations`)).toBe(true);
     expect(existsSync(`${root}/codex/conversations`)).toBe(false);
   });

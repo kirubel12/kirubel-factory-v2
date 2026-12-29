@@ -32,7 +32,7 @@ const GROK_OUTPUT = [
 
 /** Recorded from agy 1.6.5's stdout, with stdin a pipe. */
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=c.apps.googleusercontent.com&code_challenge=x&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=W6sc";
-const ANTIGRAVITY_STDOUT = `Open this URL in a browser to sign in with Google:\n\n  ${GOOGLE_URL}\n\nPaste the authorization code (or full callback URL) and press Enter:\n`;
+const ANTIGRAVITY_STDOUT = `Open this link in a browser to log in with Google:\n\n  ${GOOGLE_URL}\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\n`;
 
 const t0 = new Date("2026-11-30T17:00:00Z");
 const after = (ms: number) => new Date(t0.getTime() + ms);
