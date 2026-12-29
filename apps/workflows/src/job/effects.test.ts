@@ -118,7 +118,7 @@ describeDb("the merge, revert and comment effects", () => {
     expect(await pg.db.select({ sha: schema.merges.sha, headSha: schema.merges.headSha, trigger: schema.merges.trigger }).from(schema.merges).where(eq(schema.merges.job, c.job))).toEqual([
       { sha: github.merges[0]?.sha ?? null, headSha: HEAD, trigger: "owner" },
     ]);
-    expect(github.merges[0]).toMatchObject({ method: "squash", title: "Create hello.txt (#1)", message: `Merged by Marshal Factory after test passed at ${HEAD.slice(0, 7)}.` });
+    expect(github.merges[0]).toMatchObject({ method: "squash", title: "Create hello.txt (#1)", message: `Merged by Kirubel Factory after test passed at ${HEAD.slice(0, 7)}.` });
     expect(github.comments.filter((cm) => cm.body.includes(jobCommentMarker(c.job))), "one status comment, edited to the merge").toMatchObject([{ body: expect.stringContaining("Merged at") }]);
   });
 
@@ -363,7 +363,7 @@ describeDb("the merge, revert and comment effects", () => {
     expect(auto).toMatchObject({ kind: "refused", reasons: expect.arrayContaining([NO_CI, "The CI fix loop used all 3 rounds."]) });
     expect(puts(github), "a refused auto merge sends no PUT").toHaveLength(0);
     expect(await EFFECTS.merge_pr(ctx, merge("owner"))).toEqual({ kind: "merged", mergeSha: github.merges[0]?.sha ?? "", method: "squash" });
-    expect(github.merges[0]?.message).toBe(`Merged by Marshal Factory at ${HEAD.slice(0, 7)} on the owner's approval; no CI ran on this repo.`);
+    expect(github.merges[0]?.message).toBe(`Merged by Kirubel Factory at ${HEAD.slice(0, 7)} on the owner's approval; no CI ran on this repo.`);
   });
 
   test("a 405 hands GitHub's message over verbatim, and a moved head is head_moved", async () => {
@@ -437,7 +437,7 @@ describeDb("the merge, revert and comment effects", () => {
     expect(github.graphqlOps.filter((op) => op === "RevertPull"), "the replay found the marked PR instead of asking GitHub again").toHaveLength(1);
     expect(reverts(github, mergeId)).toHaveLength(1);
     expect(github.merges.map((m) => m.number), "the revert merged without waiting for its CI").toEqual([1, 2]);
-    expect(github.merges[1]?.message).toBe(`Reverted by Marshal Factory: main went red at ${mergeSha.slice(0, 7)} (main-only).`);
+    expect(github.merges[1]?.message).toBe(`Reverted by Kirubel Factory: main went red at ${mergeSha.slice(0, 7)} (main-only).`);
     expect(await watchEnds(c)).toEqual([{ merge_id: mergeId, state: "reverted", retry: false, compared_sha: mainBefore, detail: `Reverted in #2: main went red at ${mergeSha.slice(0, 7)} (main-only).`, revert_number: 2 }]);
     expect(Math.max(...gets), "each watch run stays within 8 GETs").toBeLessThanOrEqual(8);
     const [row] = await pg.db.select({ stage: schema.jobs.stage }).from(schema.jobs).where(eq(schema.jobs.id, c.job));

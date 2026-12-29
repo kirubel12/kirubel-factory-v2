@@ -34,7 +34,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   const urls = await oauthAppUrls();
   return (
     <StandalonePage>
-      <StandaloneHeading title="Sign in to Marshal Factory">Coding agents run each of your team&apos;s jobs in a cloud sandbox and hand back a PR.</StandaloneHeading>
+      <StandaloneHeading title="Sign in to Kirubel Factory">Coding agents run each of your team&apos;s jobs in a cloud sandbox and hand back a PR.</StandaloneHeading>
       <div className="flex flex-col gap-2">
         <form action={signInWithGitHub}>
           {next && <input type="hidden" name="next" value={next} />}

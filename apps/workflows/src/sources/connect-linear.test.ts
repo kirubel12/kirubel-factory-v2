@@ -112,7 +112,7 @@ describeDb("connectLinear", () => {
   });
 
   test("more than one webhook at the factory's URL is reported, and each carries the secret", async () => {
-    for (const id of ["wh-a", "wh-b"]) linear.webhooks.set(id, { id, url: linearWebhookUrl(PUBLIC_URL), secret: "old", label: "Marshal Factory", allPublicTeams: true, resourceTypes: ["Issue"], enabled: true });
+    for (const id of ["wh-a", "wh-b"]) linear.webhooks.set(id, { id, url: linearWebhookUrl(PUBLIC_URL), secret: "old", label: "Kirubel Factory", allPublicTeams: true, resourceTypes: ["Issue"], enabled: true });
     expect(await connectLinear(deps(), await saved(linear.apiKey), RETRIED)).toMatchObject({ kind: "connected" });
     expect(await sourceConfig(pg.db, "linear")).toMatchObject({ state: "connected", detail: expect.stringContaining("Linear has 2 webhooks for") });
     expect([...linear.webhooks.values()].map((h) => h.secret)).toEqual([(await storedSecret())!, (await storedSecret())!]);

@@ -19,7 +19,7 @@ export interface ConnectLinearDeps {
 
 export type ConnectLinearResult = { kind: "connected"; organization: string; webhookId: string } | { kind: "failed"; detail: string } | { kind: "superseded" };
 
-const WEBHOOK_LABEL = "Marshal Factory";
+const WEBHOOK_LABEL = "Kirubel Factory";
 
 const LABELS = [
   { name: LINEAR_FACTORY_LABEL, color: "#5e6ad2", isGroup: false },

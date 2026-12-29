@@ -649,7 +649,7 @@ describeDb("openPr against Postgres, a local sandbox, the real driver and a fake
       const { claimed, key, input, github, prDeps } = await openPrInputAfterTurn("printf 'HELLO\\n' > README.md");
       const seq = await requestPr(claimed, "   ", " \n\t ");
       expect(await openPr(prDeps(), { ...input, request_seq: seq }, attempt)).toMatchObject({ kind: "opened" });
-      expect(github.pulls).toEqual([expect.objectContaining({ title: "Say hello louder", body: expect.stringContaining(`\n\nOpened by Marshal Factory for ${key}, turn 1.\n\n`) })]);
+      expect(github.pulls).toEqual([expect.objectContaining({ title: "Say hello louder", body: expect.stringContaining(`\n\nOpened by Kirubel Factory for ${key}, turn 1.\n\n`) })]);
     },
     TIMEOUT,
   );

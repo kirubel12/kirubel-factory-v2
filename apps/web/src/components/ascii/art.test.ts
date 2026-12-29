@@ -9,13 +9,13 @@ test("block text draws two pixel rows per line with half blocks", () => {
 });
 
 test("every line of a word has the same width, so the art stays on its grid", () => {
-  for (const word of ["marshal", "factory", "404"]) expect(widths(blockText(word)).size).toBe(1);
-  expect(WORDMARK).toBe(`${blockText("marshal")}\n\n${blockText("factory")}`);
+  for (const word of ["kirubel", "factory", "404"]) expect(widths(blockText(word)).size).toBe(1);
+  expect(WORDMARK).toBe(`${blockText("kirubel")}\n\n${blockText("factory")}`);
   expect(NOT_FOUND_MARK).toBe(blockText("404"));
 });
 
 test("block text refuses a character it has no glyph for", () => {
-  expect(() => blockText("marshal?")).toThrow('no glyph for "?"');
+  expect(() => blockText("kirubel?")).toThrow('no glyph for "?"');
 });
 
 test("the sweep keeps its width and its glow at every frame", () => {

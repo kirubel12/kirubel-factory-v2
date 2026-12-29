@@ -155,7 +155,7 @@ describeDb("the sources poll catches what a missed Linear webhook left behind", 
   test("a reply whose webhook was missed answers the open question; the factory's own question comment does not, though the key is the owner's", async () => {
     const w = await waiting();
     const after = (s: number) => new Date(w.askedAt.getTime() + s * 1_000);
-    const question = world.linear.commentAs(w.issue.id, world.linear.viewer, "**Marshal Factory** has a question:\n\n1. max_items\n2. limit", after(1));
+    const question = world.linear.commentAs(w.issue.id, world.linear.viewer, "**Kirubel Factory** has a question:\n\n1. max_items\n2. limit", after(1));
     world.linear.comments.delete(question.id);
     world.linear.comments.set(linearCommentId(`note:${w.job}:q`), { ...question, id: linearCommentId(`note:${w.job}:q`) });
     world.linear.commentAs(w.issue.id, world.linear.addUser("Linear Bot", { app: true }), "1", after(2));
