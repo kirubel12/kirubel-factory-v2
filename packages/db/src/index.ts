@@ -66,7 +66,7 @@ export {
   unsealLoginCode,
   writeBackLogin,
 } from "./connections";
-export { BASE_BRANCH, loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, type PrState, prStateOf, recordPrHead, recordPrResult, stopRequested, Superseded } from "./pr";
+export { loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, type PrState, prStateOf, recordPrHead, recordPrResult, stopRequested, Superseded } from "./pr";
 export { questionOf } from "./question";
 export { needsReseal, type SealingKeys, sealingKeysFrom, seal, unseal } from "./sealed";
 export { type AttemptSandbox, lensSlotOf } from "./attempts";

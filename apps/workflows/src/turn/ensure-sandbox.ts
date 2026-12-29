@@ -1,4 +1,4 @@
-import { type CredentialSource, type RepoFullName, SANDBOX_IDLE_TAIL_MS, type SandboxId, sandboxCredential, type SnapshotId, type TurnProgress } from "@factory/core";
+import { BaseBranch, type CredentialSource, MAIN_BRANCH, type RepoFullName, SANDBOX_IDLE_TAIL_MS, type SandboxId, sandboxCredential, type SnapshotId, type TurnProgress } from "@factory/core";
 import { loadTurnProgress, recordTurnFact } from "@factory/db";
 import type { NetworkPolicy, SandboxInfo, SandboxStatus } from "@factory/sandbox";
 import { FACTORY_ROOT } from "@factory/driver/host";
@@ -53,10 +53,10 @@ export async function attachSandbox(deps: TurnDeps, p: TurnProgress, name: strin
   return { kind: "attached", sandboxId: sandbox.id };
 }
 
-export type Prepared = { kind: "prepared"; path: string; baseSha: string; mode: WorkspaceSource["mode"] } | { kind: "blocked"; outcome: HostBlock };
+export type Prepared = { kind: "prepared"; path: string; baseSha: string; baseBranch: BaseBranch; mode: WorkspaceSource["mode"] } | { kind: "blocked"; outcome: HostBlock };
 
 export const TOKEN_LEFT_EXIT = 3;
-export const NO_MAIN_EXIT = 4;
+export const NO_BRANCH_EXIT = 4;
 
 /**
  * The lock, the token file and the root fetch's git dir live under the factory root, which the agent cannot write. In the
@@ -106,21 +106,28 @@ export async function prepareWorkspace(deps: TurnDeps, p: TurnProgress, sandboxI
       "set -e",
       ...holdLock(deps, p.job.key),
       `[ -d ${dir} ] || install -d ${owned}${dir}`,
-      `[ -d ${dir}/.git ] || ${git} -C ${dir} init -q -b main`,
+      `[ -d ${dir}/.git ] || ${git} -C ${dir} init -q -b ${MAIN_BRANCH}`,
       `${git} -C ${dir} rev-parse -q --verify HEAD >/dev/null || ${git} -C ${dir} commit -q --allow-empty -m 'factory scratch'`,
       `${git} -C ${dir} rev-parse HEAD`,
     ]);
-    return { kind: "prepared", path, baseSha, mode: source.mode };
+    return { kind: "prepared", path, baseSha, baseBranch: MAIN_BRANCH, mode: source.mode };
   }
+  // The agent has not run yet, so the branch the checkout is on is the one it was cloned from, whatever the host calls its default by now.
+  const head = [`sha=$(${git} -C ${dir} rev-parse HEAD)`, `branch=$(${git} -C ${dir} symbolic-ref --short HEAD)`, 'echo "$sha $branch"'];
+  const clonedAt = (line: string): Prepared => {
+    const [baseSha = "", branch] = line.split(" ");
+    return { kind: "prepared", path, baseSha, baseBranch: BaseBranch.parse(branch), mode: source.mode };
+  };
   const checkout = await deps.sandboxes.exec(sandboxId, [...ownDir(privateDir(deps), "0700"), `test -d ${dir}/.git`].join("\n"));
-  if (checkout.exitCode === 0) return { kind: "prepared", path, baseSha: await runPrepare(deps, sandboxId, ["set -e", ...holdLock(deps, p.job.key), `${git} -C ${dir} rev-parse HEAD`]), mode: source.mode };
+  if (checkout.exitCode === 0) return clonedAt(await runPrepare(deps, sandboxId, ["set -e", ...holdLock(deps, p.job.key), ...head]));
 
+  const base = await source.baseBranch(p.job.repo);
   const credential = await source.mint(p.job.repo);
   try {
     const tokenFile = `${privateDir(deps)}/${p.job.key}.${randomBytes(6).toString("hex")}`;
     await deps.sandboxes.writeFile(sandboxId, tokenFile, credential.token);
     const tmp = q(`${root}/.${p.job.key}.clone`);
-    const baseSha = await runPrepare(deps, sandboxId, [
+    const cloned = await runPrepare(deps, sandboxId, [
       "set -e",
       ...withToken(tokenFile, root, user, dir),
       ...holdLock(deps, p.job.key),
@@ -129,17 +136,18 @@ export async function prepareWorkspace(deps: TurnDeps, p: TurnProgress, sandboxI
       `  rm -rf ${tmp}`,
       `  install -d ${owned}${tmp}`,
       `  ${authHeader(credential)}`,
-      `  if ! out=$(LC_ALL=C ${git} -c credential.helper= -c core.askPass= clone -q --single-branch --branch main -- ${q(credential.cloneUrl)} ${tmp} 2>&1); then`,
+      `  if ! out=$(LC_ALL=C ${git} -c credential.helper= -c core.askPass= clone -q --single-branch --branch ${q(base)} -- ${q(credential.cloneUrl)} ${tmp} 2>&1); then`,
       `    echo "$out" >&2`,
-      `    case "$out" in *"Remote branch main not found"*) exit ${NO_MAIN_EXIT};; esac`,
+      `    case "$out" in *"Remote branch ${base} not found"*) exit ${NO_BRANCH_EXIT};; esac`,
       "    exit 1",
       "  fi",
       "  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0",
+      `  ${git} -C ${tmp} symbolic-ref refs/remotes/origin/HEAD ${q(`refs/remotes/origin/${base}`)}`,
       `  mv ${tmp} ${dir}`,
       "fi",
-      `${git} -C ${dir} rev-parse HEAD`,
+      ...head,
     ]);
-    return { kind: "prepared", path, baseSha, mode: source.mode };
+    return clonedAt(cloned);
   } finally {
     await revoke(deps, credential);
   }
@@ -153,16 +161,18 @@ export type Refreshed = { kind: "refreshed"; baseSha: string } | { kind: "blocke
 
 /**
  * The token never reaches a process running as the agent's user, which a process the agent left behind could read, nor
- * the checkout's config, whose insteadOf or proxy would send it elsewhere: root fetches main into its own mirror under the
+ * the checkout's config, whose insteadOf or proxy would send it elsewhere: root fetches the base branch into its own mirror under the
  * factory root, and the agent's user takes the new commits from a bundle.
  */
 export async function refreshBase(deps: TurnDeps, p: TurnProgress, sandboxId: SandboxId): Promise<Refreshed> {
   const { source } = deps;
-  if (source.mode === "scratch") throw new Refused("a scratch workspace has no origin to fetch main from");
+  if (source.mode === "scratch") throw new Refused("a scratch workspace has no origin to fetch from");
   const access = await source.access(p.job.repo);
   if (access.kind === "blocked") return access;
-  const have = p.workspace?.baseSha;
-  if (!have) throw new Error(`turn ${p.turn.id} refreshes its base without a workspace`);
+  if (!p.workspace) throw new Error(`turn ${p.turn.id} refreshes its base without a workspace`);
+  const { baseSha: have, baseBranch } = p.workspace;
+  const branch = `refs/heads/${baseBranch}`;
+  const tracking = `refs/remotes/origin/${baseBranch}`;
   const root = deps.workspace.rootInSandbox;
   const dir = q(`${root}/${p.job.key}`);
   const { user } = deps.workspace;
@@ -190,23 +200,23 @@ export async function refreshBase(deps: TurnDeps, p: TurnProgress, sandboxId: Sa
         "export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null",
         `[ -d ${mirror} ] || git init -q --bare ${mirror}`,
         authHeader(credential),
-        `if ! out=$(LC_ALL=C git -C ${mirror} -c credential.helper= -c core.askPass= -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags -- ${q(credential.cloneUrl)} +refs/heads/main:refs/heads/main 2>&1); then`,
+        `if ! out=$(LC_ALL=C git -C ${mirror} -c credential.helper= -c core.askPass= -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags -- ${q(credential.cloneUrl)} ${q(`+${branch}:${branch}`)} 2>&1); then`,
         `  echo "$out" >&2`,
-        `  case "$out" in *"couldn't find remote ref"*) exit ${NO_MAIN_EXIT};; esac`,
+        `  case "$out" in *"couldn't find remote ref"*) exit ${NO_BRANCH_EXIT};; esac`,
         "  exit 1",
         "fi",
         "unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0",
-        `sha=$(git -C ${mirror} rev-parse --verify 'refs/heads/main^{commit}')`,
+        `sha=$(git -C ${mirror} rev-parse --verify ${q(`${branch}^{commit}`)})`,
         `if [ "$sha" != ${have} ]; then`,
         `  if git -C ${mirror} merge-base --is-ancestor ${have} "$sha" 2>/dev/null; then since=^${have}; else since=; fi`,
-        `  git -C ${mirror} bundle create ${bundle} refs/heads/main $since 2>/dev/null`,
+        `  git -C ${mirror} bundle create ${bundle} ${q(branch)} $since 2>/dev/null`,
         `  chmod 0644 ${bundle}`,
-        ...asAgent(`fetch -q --no-tags ${bundle} +refs/heads/main:refs/remotes/origin/main`),
+        ...asAgent(`fetch -q --no-tags ${bundle} ${q(`+${branch}:${tracking}`)}`),
         `  rm -f ${bundle}`,
         "fi",
-        ...asAgent(`update-ref refs/remotes/origin/main "$sha"`),
+        ...asAgent(`update-ref ${q(tracking)} "$sha"`),
         `rm -f ${agentLog}`,
-        `git -C ${mirror} rev-parse --verify 'refs/heads/main^{commit}'`,
+        `git -C ${mirror} rev-parse --verify ${q(`${branch}^{commit}`)}`,
       ],
       "fetch",
     );
@@ -301,7 +311,7 @@ async function runPrepare(deps: Pick<TurnDeps, "sandboxes">, sandboxId: SandboxI
   const run = await deps.sandboxes.exec(sandboxId, lines.join("\n"));
   const stderr = run.stderr.trim().slice(-2_000);
   if (run.exitCode === TOKEN_LEFT_EXIT) throw new Refused(`the clone token was still in the sandbox after the ${via} (${stderr.slice(0, 500)}); the checkout was removed`);
-  if (run.exitCode === NO_MAIN_EXIT) throw new Refused(`the repo has no main branch to ${via}: ${stderr}`);
+  if (run.exitCode === NO_BRANCH_EXIT) throw new Refused(`the repo's default branch is not there to ${via}: ${stderr}`);
   if (run.exitCode !== 0) throw new Error(`${via === "clone" ? "prepare_workspace" : "refresh_base"} exited ${run.exitCode}: ${stderr}`);
   return run.stdout.trim().split("\n").at(-1) ?? "";
 }

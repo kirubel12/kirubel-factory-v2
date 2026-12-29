@@ -1,3 +1,4 @@
+import { MAIN_BRANCH } from "./branch";
 import { describe, expect, test } from "bun:test";
 import { turnPrompt } from "./prompts";
 import { controlIdOf } from "./controls";
@@ -63,7 +64,7 @@ describe("turn outcomes", () => {
       attempt: AttemptNumber.parse(1),
       attemptVersion: 3,
       sandbox: { state: "attached", name: "fx-a", sandboxId: SandboxId.parse("sbx-abc"), credential: null },
-      workspace: { path: "/workspace/D1", baseSha: "a".repeat(40) },
+      workspace: { path: "/workspace/D1", baseSha: "a".repeat(40), baseBranch: MAIN_BRANCH },
       setup: { state: "none" },
       turn: {
         id: TurnId.parse("turn_1"),

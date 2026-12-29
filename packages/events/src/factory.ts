@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/events/catalog.ts@21ce196
-import { ActorId, ComputeRate, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, REACTOR_LIMITS, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError, SCREENSHOT_CAPTION_MAX, SCREENSHOT_LIMITS, SCREENSHOT_REF_PREFIX, SCREENSHOT_REJECTIONS, ScreenshotName } from "@factory/core";
+import { BaseBranch, ActorId, ComputeRate, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, REACTOR_LIMITS, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError, SCREENSHOT_CAPTION_MAX, SCREENSHOT_LIMITS, SCREENSHOT_REF_PREFIX, SCREENSHOT_REJECTIONS, ScreenshotName } from "@factory/core";
 import { z } from "zod";
 import { defineEvent } from "./define";
 import { ID_MAX, MODEL_MAX, TEXT_MAX, TITLE_MAX } from "./limits";
@@ -100,11 +100,12 @@ const credential = z.enum(CREDENTIAL_SOURCES);
 
 export const sandboxAttached = defineEvent("attempt", "sandbox.attached", 1, z.strictObject({ name: sandboxName, sandbox_id: SandboxId, snapshot_id: SnapshotId, credential: credential.optional() }));
 
+/** `base_branch` is the branch the attempt started from. `main` writes no key, so a reader older than other branches still parses it. */
 export const workspacePrepared = defineEvent(
   "attempt",
   "workspace.prepared",
   1,
-  z.strictObject({ path: z.string().min(1).max(300), base_sha: sha, mode: z.enum(["scratch", "clone"]) }),
+  z.strictObject({ path: z.string().min(1).max(300), base_sha: sha, mode: z.enum(["scratch", "clone"]), base_branch: BaseBranch.optional() }),
 );
 
 /** The pinned recipe's setup ran in the attempt's sandbox. A failure names its step and keeps the scrubbed end of the log. */
@@ -184,9 +185,9 @@ export const PR_FAILURE_TEXT: Record<StoredPrFailure, string> = {
   open_failed: "No PR: opening it failed on every try",
   no_changes: "No PR: the turn changed no files",
   pr_gone: "No push: the job's PR was already merged or closed",
-  base_not_merged: "No push: the branch does not contain the main the factory fetched, so the push would undo main's new commits",
+  base_not_merged: "No push: the branch does not contain the base branch the factory fetched, so the push would undo its new commits",
   unresolved_markers: "No push: the change still holds conflict markers",
-  base_changes_workflows: "No push: main changed .github/workflows since this PR's base, and the App cannot push a merge of it",
+  base_changes_workflows: "No push: the base branch changed .github/workflows since this PR's base, and the App cannot push a merge of it",
   invalid_recipe: "No push: the change's .factory/setup.json is not a valid recipe, or an onboarding change holds more than the recipe",
 };
 
@@ -205,9 +206,9 @@ export const PR_FAILURE_HINTS: Record<StoredPrFailure, string> = {
   secret_in_changes: "Remove the secret from the change and the PR text before anything is pushed.",
   no_changes: "The agent finished without editing any file. Tell it what to change.",
   pr_gone: "The factory settles the job from the PR's state: Merged, or Closed.",
-  base_not_merged: "Ask the agent to run git merge origin/main, resolve the conflicts and commit the merge.",
+  base_not_merged: "Ask the agent to merge the repo's default branch from origin, resolve the conflicts and commit the merge.",
   unresolved_markers: "Ask the agent to resolve every conflict and remove the <<<<<<< and >>>>>>> lines.",
-  base_changes_workflows: "Merge main into the branch yourself, or grant the App Workflows write.",
+  base_changes_workflows: "Merge the base branch into the branch yourself, or grant the App Workflows write.",
   invalid_recipe: "Answer to send the problem back to the agent, which fixes the change set and asks for the PR again.",
 };
 

@@ -1,3 +1,4 @@
+import { MAIN_BRANCH } from "./branch";
 import type { MergeAssessment } from "./assessment";
 import { NO_COMMANDS } from "./commands";
 import { AttemptNumber, JobId, RepoFullName, SandboxId, TurnId } from "./ids";
@@ -40,7 +41,7 @@ export function progress(over: Over = {}): JobProgress {
   return {
     job: { id: JobId.parse("dashboard:j1"), key: "d-j1", repo: RepoFullName.parse("ski043/marshal-factory-demo"), task: "Create hello.txt", branch: "factory/d-j1", stage: "implementing", stageAt, stageCause: "report", stageEventId: null, version: 4, ...over.job },
     wake: { version: 2, hintedAt: null },
-    attempt: { n: AttemptNumber.parse(1), version: 9, sandbox: { state: "attached", name: "fx-a", sandboxId, credential: null }, released: false, releaseRequested: false, retryRecord: null, ownedHeads: new Set([HEAD]), ...over.attempt, turns },
+    attempt: { n: AttemptNumber.parse(1), version: 9, sandbox: { state: "attached", name: "fx-a", sandboxId, credential: null }, released: false, releaseRequested: false, retryRecord: null, ownedHeads: new Set([HEAD]), baseBranch: MAIN_BRANCH, ...over.attempt, turns },
     retry: over.retry ?? null,
     live: turns.find((t) => t.state === "pending" || t.state === "running") ?? null,
     question: over.question ?? null,

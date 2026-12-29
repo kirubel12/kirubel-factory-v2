@@ -201,7 +201,7 @@ describeDb("a GitLab job, from its clone to its merge, with no GitHub App set up
   );
 
   test("without a connection, or without the role, the turn ends before a sandbox clones anything", async () => {
-    gitlab.projects.set(PATH, { id: 1, role: 30 });
+    gitlab.projects.set(PATH, { id: 1, role: 30, defaultBranch: "main" });
     expect((await turnOf("true")).outcome).toBe("failed_gitlab_no_access");
     await pg.db.delete(schema.gitlabConnection);
     expect((await turnOf("true")).outcome).toBe("failed_no_gitlab");

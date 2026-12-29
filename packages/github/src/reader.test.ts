@@ -1,4 +1,4 @@
-import { RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
+import { BaseBranch, RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
 import { FakeGitHub, pngWithIdat, RULES_PLAN_MESSAGE } from "@factory/testing";
 import { beforeEach, expect, test } from "bun:test";
 import { gitHubApp } from "./app";
@@ -159,6 +159,12 @@ test("the rules are asked for the raw base branch, not the clipped label", async
   github.pull(1).base = branch;
   const pull = await reader().pull(repo, 1);
   expect([pull.baseBranch, pull.baseRef.length]).toEqual([branch, SNAPSHOT_LIMITS.name]);
+});
+
+test("the default branch is the repo's own", async () => {
+  expect(await reader().defaultBranch(repo)).toBe(BaseBranch.parse("main"));
+  github.defaultBranches.set(repo, "master");
+  expect(await reader().defaultBranch(repo)).toBe(BaseBranch.parse("master"));
 });
 
 test("readFile reads a file's text at a ref, null where no file is, and never mistakes a missing install for a missing file", async () => {

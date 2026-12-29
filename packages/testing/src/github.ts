@@ -109,6 +109,8 @@ export class FakeGitHub {
   readonly trees = new Map<string, Map<string, Entry>>();
   readonly commits = new Map<string, Commit>();
   readonly refs = new Map<string, string>();
+  /** A repo not listed calls `main` its default. Set it before `seedRepo`, which commits to it. */
+  readonly defaultBranches = new Map<string, string>();
   readonly pulls: Pull[] = [];
   readonly manifestCodes = new Map<string, Record<string, unknown>>();
   readonly tokenThrottles: Throttle[] = [];
@@ -254,8 +256,12 @@ export class FakeGitHub {
     const commit: Commit = { tree, parents: [], message: "initial", author: HUMAN, committer: HUMAN, signer: null };
     const sha = realLocalSha ?? this.storeCommit(commit);
     if (realLocalSha) this.commits.set(realLocalSha, commit);
-    this.refs.set(`${repo}#main`, sha);
+    this.refs.set(`${repo}#${this.defaultBranchOf(repo)}`, sha);
     return sha;
+  }
+
+  private defaultBranchOf(repo: string): string {
+    return this.defaultBranches.get(repo) ?? "main";
   }
 
   pushAsHuman(repo: string, branch: string, files: Record<string, FakeFile>, options: { message?: string; claimedAs?: Person; viaWebEditor?: boolean; signed?: boolean; realLocalSha?: string } = {}): string {
@@ -361,6 +367,12 @@ export class FakeGitHub {
     if (!repoMatch) throw new Refusal(404, `no route for ${method} ${url.pathname}`);
     const [owner = "", name = "", rest = ""] = repoMatch;
     const repo = `${owner}/${name}`;
+    if (method === "GET" && rest === "") {
+      const token = this.tokens.get(authorization.replace(/^token /, ""));
+      if (!token) throw new Refusal(401, "Bad credentials");
+      if (!this.reaches(token, repo)) throw new Refusal(404, "Not Found");
+      return [200, { full_name: repo, default_branch: this.defaultBranchOf(repo) }];
+    }
     if (rest.startsWith("git/")) {
       const token = this.authorize(authorization, repo, "contents", method === "GET" ? "read" : "write");
       return this.git(method, repo, rest.slice(4), body, token);

@@ -617,7 +617,7 @@ describe("the CI fix and review loops", () => {
     const [b, c, d] = heads(3) as [string, string, string];
     const three = [turn(), conflictTurn(HEAD, 1), conflictTurn(b, 2), conflictTurn(c, 3)];
     expect(nextJobStep(atPr(conflicting(d), { attempt: { turns: three } }), read(conflicting(d)), now)).toMatchObject(
-      handover(expect.arrayContaining(["The pull request conflicts with its base branch."]), "The pull request still conflicts with main after 3 conflict rounds."),
+      handover(expect.arrayContaining(["The pull request conflicts with its base branch."]), "The pull request still conflicts with its base branch after 3 conflict rounds."),
     );
     expect(nextJobStep(atPr(conflicting(d), { attempt: { turns: three.slice(0, 3) } }), read(conflicting(d)), now), "the third round still starts").toMatchObject({ kind: "request_turn", cause: { round: 3 } });
     expect(nextJobStep(atPr(conflicting(b), { attempt: { turns: three.slice(0, 3) } }), read(conflicting(b)), now)).toMatchObject(

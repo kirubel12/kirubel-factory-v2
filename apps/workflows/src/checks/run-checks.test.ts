@@ -1,4 +1,4 @@
-import { actorOf, type Recipe, RepoFullName, SandboxGroupId, type TaskAttempt } from "@factory/core";
+import { MAIN_BRANCH, actorOf, type Recipe, RepoFullName, SandboxGroupId, type TaskAttempt } from "@factory/core";
 import { attemptStream, checksSandboxNameOf, claimJob, createDatabase, type Database, insertEvents, readStream, recipeHashOf, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, seedRepo, setRepoSecretChecks, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { sandboxReserved } from "@factory/events";
@@ -110,7 +110,7 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
       repoSecrets: (repo) => unsealRepoSecrets(pg.db, KEYS, repo),
       driver: { root: `${api.root}/factory` },
       workspace: { rootInSandbox: `${api.root}/workspace`, user: null },
-      source: { mode: "clone", access: async () => ({ kind: "granted" }), mint },
+      source: { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint },
       clock: () => new Date(),
       timings: { segmentMs: 30_000, reattachDelayMs: () => 10, batchLines: 4, batchMs: 20, setupMs: 60_000 },
       crash,
@@ -327,7 +327,7 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
     "a fetch that fails throws on an attempt Render will retry and records why on the last; the sandbox goes both times",
     async () => {
       const ref = await pinned("mixed");
-      const refused: WorkspaceSource = { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ ...(await mint()), token: "ghs_wrong" }) };
+      const refused: WorkspaceSource = { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint: async () => ({ ...(await mint()), token: "ghs_wrong" }) };
       await expect(runChecks(deps(() => {}, { source: refused }).deps, ref, run("trn-c6"))).rejects.toThrow(/exited 1/);
       expect(await alive(ref)).toEqual([]);
       expect(await finished(ref)).toEqual([]);

@@ -63,6 +63,15 @@ describeDb("syncRepo", () => {
     expect(github.writes(), "a read writes nothing to GitHub").toEqual([]);
   });
 
+  test("a repo whose default branch is master has its recipe read there, though it has a main branch too", async () => {
+    const other = github.seedRepo(repo, { "README.md": "an old main" });
+    github.defaultBranches.set(repo, "master");
+    const master = github.seedRepo(repo, { [RECIPE_PATH]: JSON.stringify(recipe) });
+    await seedRepo(pg.db, repo);
+    expect(github.refs.get(`${repo}#main`)).toBe(other);
+    expect(await syncRepo(deps, { repo })).toMatchObject({ read: "ok", mainSha: master });
+  });
+
   test("a broken edit on main keeps the last good recipe and shows why; removing the file clears it", async () => {
     github.seedRepo(repo, { [RECIPE_PATH]: JSON.stringify(recipe) });
     await seedRepo(pg.db, repo);

@@ -1,3 +1,4 @@
+import { type BaseBranch } from "./branch";
 import { z } from "zod";
 import { ControlId, controlKindOf } from "./controls";
 import { type AttemptNumber, type JobId, type RepoFullName, type SandboxId, TurnId } from "./ids";
@@ -142,7 +143,7 @@ export interface TurnProgress {
   attempt: AttemptNumber;
   attemptVersion: number;
   sandbox: SandboxSlot;
-  workspace: { path: string; baseSha: string } | null;
+  workspace: { path: string; baseSha: string; baseBranch: BaseBranch } | null;
   setup: WorkspaceSetup;
   turn: {
     id: TurnId;

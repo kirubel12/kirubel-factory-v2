@@ -115,7 +115,7 @@ async function mergeRevert(ctx: EffectContext, e: EffectOf<"merge_revert">): Pro
   if (pull.state !== "open") return { kind: "refused", reasons: [`The revert PR #${e.revertNumber} was closed.`] };
   if (pull.headSha !== e.revertHead) return { kind: "refused", reasons: [`The revert PR #${e.revertNumber}'s head moved from ${short(e.revertHead)}, so the factory does not merge it.`] };
   if (pull.mergeable === "unknown") throw sleepTimeout();
-  if (pull.mergeable === "conflicting") return { kind: "refused", reasons: [`The revert PR #${e.revertNumber} conflicts with main.`] };
+  if (pull.mergeable === "conflicting") return { kind: "refused", reasons: [`The revert PR #${e.revertNumber} conflicts with its base branch.`] };
   const [original, revert] = await Promise.all([reader.allFiles(repo, e.number, MERGE_REVERT_FILE_PAGES), reader.allFiles(repo, e.revertNumber, MERGE_REVERT_FILE_PAGES)]);
   if (!original.complete || !revert.complete) return { kind: "refused", reasons: [`#${e.number} or its revert #${e.revertNumber} changes more files than the factory can check in one run, so a human merges the revert.`] };
   const extra = revert.paths.filter((path) => !original.paths.includes(path));
@@ -167,7 +167,7 @@ export function supersededBody(p: JobProgress, e: EffectOf<"close_pr">): string 
     supersededMarker(p.job.id),
     "**Kirubel Factory**",
     "",
-    `Superseded by attempt ${e.byAttempt}, which starts fresh from main on a new branch. The factory closes this pull request so nobody merges it by mistake. Its branch stays.`,
+    `Superseded by attempt ${e.byAttempt}, which starts fresh from the default branch on a new branch. The factory closes this pull request so nobody merges it by mistake. Its branch stays.`,
   ].join("\n");
 }
 

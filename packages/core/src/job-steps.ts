@@ -1,3 +1,4 @@
+import { type BaseBranch } from "./branch";
 import type { MergeAssessment } from "./assessment";
 import { COMMAND_POLL_MS, COMMAND_STOP_DEADLINE_MS, type CommandId, type CommandsView, type OpenCommand } from "./commands";
 import type { ControlId, ControlKind } from "./controls";
@@ -202,6 +203,7 @@ export interface JobProgress {
     retryRecord: RetryRecord | null;
     turns: readonly TurnView[];
     ownedHeads: ReadonlySet<string>;
+    baseBranch: BaseBranch;
   };
   retry: RetryRequest | null;
   live: TurnView | null;
@@ -706,6 +708,7 @@ export function mergeInputOf(p: JobProgress, read: PrObservation, now: Date): Me
   return {
     host: hostOf(p.job.repo),
     pr: read,
+    baseBranch: p.attempt.baseBranch,
     headOwned: p.attempt.ownedHeads.has(read.headSha),
     assessment: p.pr?.assessments.get(read.headSha) ?? null,
     limits: loopReasons(p, read),
@@ -988,7 +991,7 @@ export function roundsOf(turns: readonly Pick<TurnView, "cause">[], kind: LoopKi
 
 export const REVIEW_GAVE_UP = `The review loop gave up after ${JOB_LIMITS.reviewRounds} rounds.`;
 
-export const CONFLICT_GAVE_UP = `The pull request still conflicts with main after ${JOB_LIMITS.conflictRounds} conflict rounds.`;
+export const CONFLICT_GAVE_UP = `The pull request still conflicts with its base branch after ${JOB_LIMITS.conflictRounds} conflict rounds.`;
 
 export const ciGaveUp = (failing: readonly string[]) => `CI still fails after ${JOB_LIMITS.ciFixRounds} fix rounds${failing.length > 0 ? `: ${failing.join(", ")}` : "."}`;
 
@@ -1005,7 +1008,7 @@ export function loopReasons(p: JobProgress, read: PrObservation): string[] {
   if (p.attempt.turns.length >= JOB_LIMITS.turnsPerAttempt) reasons.push(`This attempt reached ${JOB_LIMITS.turnsPerAttempt} turns.`);
   if (failing && hadRoundAt(p, "ci_fix", head)) reasons.push(`CI still fails at ${head.slice(0, 7)}, which already had its fix round: ${failing.join(", ")}`);
   else if (roundsOf(p.attempt.turns, "ci_fix") >= ROUNDS.ci_fix) reasons.push(failing ? ciGaveUp(failing) : `The CI fix loop used all ${ROUNDS.ci_fix} rounds.`);
-  if (conflicting && hadRoundAt(p, "conflict", head)) reasons.push(`The pull request still conflicts with main at ${head.slice(0, 7)}, which already had its conflict round.`);
+  if (conflicting && hadRoundAt(p, "conflict", head)) reasons.push(`The pull request still conflicts with its base branch at ${head.slice(0, 7)}, which already had its conflict round.`);
   else if (roundsOf(p.attempt.turns, "conflict") >= ROUNDS.conflict) reasons.push(conflicting ? CONFLICT_GAVE_UP : `The conflict loop used all ${ROUNDS.conflict} rounds.`);
   if (roundsOf(p.attempt.turns, "review") >= ROUNDS.review) reasons.push(pendingReviewOf(read.reviews, p.attempt.turns) ? REVIEW_GAVE_UP : `The review loop used all ${ROUNDS.review} rounds.`);
   return reasons;
@@ -1058,7 +1061,7 @@ function decideConflict(p: JobProgress, read: PrObservation, now: Date): JobStep
     kind: "request_turn",
     kindOf: "conflict",
     cause: { kind: "conflict", head, round },
-    prompt: composeTurnPrompt({ kind: "conflict", loop: { pr: read.number, round, of: JOB_LIMITS.conflictRounds }, job: turnOrigin(p) }),
+    prompt: composeTurnPrompt({ kind: "conflict", loop: { pr: read.number, round, of: JOB_LIMITS.conflictRounds }, base: p.attempt.baseBranch, job: turnOrigin(p) }),
     move: { stage: "implementing", eventId: factoryEventId("conflict", head) },
   };
 }

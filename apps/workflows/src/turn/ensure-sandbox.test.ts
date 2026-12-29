@@ -1,4 +1,4 @@
-import { AttemptNumber, JobId, RepoFullName, SandboxGroupId, type SandboxId, TurnId, type TurnProgress } from "@factory/core";
+import { MAIN_BRANCH, BaseBranch, AttemptNumber, JobId, RepoFullName, SandboxGroupId, type SandboxId, TurnId, type TurnProgress } from "@factory/core";
 import { type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { GitHttpRepo, LocalSandboxApi } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -61,7 +61,7 @@ const mint = async (): Promise<CloneCredential> => {
 };
 
 const deps = (access: () => Promise<RepoAccess>, over: Partial<TurnDeps> = {}) =>
-  ({ sandboxes, workspace: { rootInSandbox: `${api.root}/workspace`, user: null }, driver: { root: `${api.root}/factory` }, source: { mode: "clone", access, mint }, log: () => {}, ...over }) as unknown as TurnDeps;
+  ({ sandboxes, workspace: { rootInSandbox: `${api.root}/workspace`, user: null }, driver: { root: `${api.root}/factory` }, source: { mode: "clone", access, baseBranch: async () => MAIN_BRANCH, mint }, log: () => {}, ...over }) as unknown as TurnDeps;
 
 const granted = async (): Promise<RepoAccess> => ({ kind: "granted" });
 
@@ -72,7 +72,7 @@ function filesUnder(dir: string): string[] {
 test("a clone checks out the origin's main with the token, then leaves no trace of it anywhere in the workspace", async () => {
   const key = `clone-${n++}`;
   const prepared = await prepareWorkspace(deps(granted), progress(key), sandboxId);
-  expect(prepared).toEqual({ kind: "prepared", path: `/workspace/${key}`, baseSha: origin.head, mode: "clone" });
+  expect(prepared).toEqual({ kind: "prepared", path: `/workspace/${key}`, baseSha: origin.head, baseBranch: MAIN_BRANCH, mode: "clone" });
   expect(origin.requests.some((r) => r.authorized), "the clone authenticated with the token").toBe(true);
   const checkout = `${api.root}/workspace/${key}`;
   expect(readFileSync(`${checkout}/README.md`, "utf8")).toBe("hello\n");
@@ -118,17 +118,34 @@ test("a clone mints one token, revokes it after the clone, and no command text c
   expect(minted.length - mints, "a reused checkout mints nothing").toBe(1);
 });
 
-test("a repo with no main branch is refused, not retried", async () => {
-  const bare = new GitHttpRepo("no-main", { "README.md": "x\n" }, { branch: "trunk" });
+async function onTrunk(baseBranch: string, run: (repo: GitHttpRepo, on: TurnDeps) => Promise<void>) {
+  const trunk = new GitHttpRepo("on-trunk", { "README.md": "x\n" }, { branch: "trunk" });
   try {
-    const url = new URL(bare.cloneUrl);
+    const url = new URL(trunk.cloneUrl);
     url.username = "";
     url.password = "";
-    const source = { mode: "clone", access: granted, mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: bare.token, revoke: async () => {} }) };
-    await expect(prepareWorkspace(deps(granted, { source } as Partial<TurnDeps>), progress(`clone-${n++}`), sandboxId)).rejects.toBeInstanceOf(Refused);
+    const mintTrunk = async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: trunk.token, revoke: async () => {} });
+    await run(trunk, deps(granted, { source: { mode: "clone", access: granted, baseBranch: async () => BaseBranch.parse(baseBranch), mint: mintTrunk } }));
   } finally {
-    bare.dispose();
+    trunk.dispose();
   }
+}
+
+test("a repo whose default branch is trunk is cloned from trunk, and a second prepare still names trunk after the host renames it", async () => {
+  await onTrunk("trunk", async (trunk, on) => {
+    const key = `clone-${n++}`;
+    const first = await prepareWorkspace(on, progress(key), sandboxId);
+    expect(first).toEqual({ kind: "prepared", path: `/workspace/${key}`, baseSha: trunk.head, baseBranch: BaseBranch.parse("trunk"), mode: "clone" });
+    const originHead = Bun.spawnSync(["git", "-C", `${api.root}/workspace/${key}`, "rev-parse", "--abbrev-ref", "origin/HEAD"]).stdout.toString().trim();
+    expect(originHead).toBe("origin/trunk");
+    expect(await prepareWorkspace(deps(granted), progress(key), sandboxId)).toEqual(first);
+  });
+});
+
+test("a repo without the branch its host names is refused, not retried", async () => {
+  await onTrunk("main", async (_trunk, on) => {
+    await expect(prepareWorkspace(on, progress(`clone-${n++}`), sandboxId)).rejects.toBeInstanceOf(Refused);
+  });
 });
 
 test("a prepare whose earlier holder was killed while holding the lock goes ahead at once", async () => {

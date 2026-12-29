@@ -1,12 +1,14 @@
 import {
   AttemptNumber,
   attemptBranch,
+  type BaseBranch,
   type CredentialSource,
   factoryEventId,
   type HarnessId,
   JobId,
   legacySandboxCredential,
   legacyTurnCredential,
+  MAIN_BRANCH,
   OUTCOMES,
   outcomeOf,
   type RecipeHash,
@@ -55,7 +57,7 @@ export type SetupResult = { ok: true } | { ok: false; exitCode: number | null; s
 export type TurnFact =
   | { kind: "sandbox_reserved"; name: string; recipeHash: RecipeHash | null }
   | { kind: "sandbox_attached"; name: string; sandboxId: SandboxId; snapshotId: SnapshotId; credential: CredentialSource }
-  | { kind: "workspace_prepared"; path: string; baseSha: string; mode: "scratch" | "clone" }
+  | { kind: "workspace_prepared"; path: string; baseSha: string; mode: "scratch" | "clone"; baseBranch?: BaseBranch }
   | { kind: "workspace_set_up"; result: SetupResult }
   | { kind: "base_refreshed"; baseSha: string }
   | { kind: "turn_started"; runId: string; sandboxId: SandboxId; deadline: Date; credential: CredentialSource }
@@ -112,8 +114,8 @@ export function loadTurnProgress(db: Db, turn: TurnId): Promise<TurnProgress> {
             break;
           }
           case workspacePrepared.type: {
-            const { path, base_sha } = workspacePrepared.payload.parse(fact.payload);
-            workspace = { path, baseSha: base_sha };
+            const { path, base_sha, base_branch = MAIN_BRANCH } = workspacePrepared.payload.parse(fact.payload);
+            workspace = { path, baseSha: base_sha, baseBranch: base_branch };
             break;
           }
           case workspaceSetUp.type:
@@ -209,7 +211,7 @@ function factEvent(p: TurnProgress, fact: TurnFact): NewEvent {
         idempotencyKey: `sandbox-attached:${of}`,
       };
     case "workspace_prepared":
-      return { type: workspacePrepared, source, payload: { path: fact.path, base_sha: fact.baseSha, mode: fact.mode }, idempotencyKey: `workspace-prepared:${of}` };
+      return { type: workspacePrepared, source, payload: { path: fact.path, base_sha: fact.baseSha, mode: fact.mode, ...(fact.baseBranch && fact.baseBranch !== MAIN_BRANCH && { base_branch: fact.baseBranch }) }, idempotencyKey: `workspace-prepared:${of}` };
     case "workspace_set_up": {
       const { result } = fact;
       const payload = result.ok ? { ok: true as const } : { ok: false as const, exit_code: result.exitCode, step: result.step, excerpt: result.excerpt };

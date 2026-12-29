@@ -235,7 +235,7 @@ async function workflowsChanged(call: Call, from: string, to: string): Promise<s
 const workflowsRefusal = (paths: string): Refused => ({
   kind: "refused",
   reason: "base_changes_workflows",
-  detail: `main changed ${paths} since this PR's base, and the App may not push a merge of it`,
+  detail: `the base branch changed ${paths} since this PR's base, and the App may not push a merge of it`,
 });
 
 async function readRef(call: Call, ref: string, branch: string) {

@@ -1,3 +1,4 @@
+import { MAIN_BRANCH } from "./branch";
 import { describe, expect, test } from "bun:test";
 import { RepoFullName } from "./ids";
 import { decideMerge, GITLAB_MERGE, mergeGate, type MergeInput } from "./merge-decision";
@@ -44,6 +45,7 @@ describe("the merge decision on a GitLab merge request", () => {
     host: "gitlab",
     pr: { headSha: "a".repeat(40), draft: false, mergeable: "mergeable", checks: { kind: "read", value: { kind: "none" } }, bugbot: { state: "pending" }, baseRef: "main", author: "kay", reviews: [], files: [{ path: "a.txt", additions: 1, deletions: 0 }], filesTruncated: false, ...pr },
     headOwned: true,
+    baseBranch: MAIN_BRANCH,
     assessment: { recommendation: "merge", interpretation: "Do it.", assumptions: [], confidence: { confident: true } },
     limits: [],
     refused: null,

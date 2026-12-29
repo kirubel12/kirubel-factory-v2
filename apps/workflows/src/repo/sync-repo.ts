@@ -1,5 +1,5 @@
 import { AS_FACTORY, FACTORY_ACTOR, hostOf, type JobId, notConnectedText, onboardingStepOf, type Recipe, RECIPE_PATH, type RecipeRead, recipeRead, RepoFullName, truncatedWarmFiles, warmFileLines } from "@factory/core";
-import { BASE_BRANCH, ClaimSuperseded, type Db, isRegisteredRepo, loadSettings, loadRepoRecipe, loadWarmTarget, newestOnboardingJob, noRecipeReadHolds, recordRecipeRead, submitIntent, type Tx, warmFilesDigest } from "@factory/db";
+import { ClaimSuperseded, type Db, isRegisteredRepo, loadSettings, loadRepoRecipe, loadWarmTarget, newestOnboardingJob, noRecipeReadHolds, recordRecipeRead, submitIntent, type Tx, warmFilesDigest } from "@factory/db";
 import type { PrReader } from "@factory/github";
 import { intake, uuidOf } from "@factory/sources";
 import { z } from "zod";
@@ -19,7 +19,7 @@ export interface SyncRepoDeps extends WarmStartDeps {
 export type SyncRepoResult = { read: RecipeRead["kind"]; mainSha: string; recorded: boolean; warm: WarmStart | null; onboarding: JobId | null };
 
 /**
- * Reads RECIPE_PATH and the warm key's files at the sha main points at now, records what it found, and starts a warm
+ * Main is the repo's default branch, whatever its name. Reads RECIPE_PATH and the warm key's files at the sha it points at now, records what it found, and starts a warm
  * snapshot build when main's warm key has none, or the onboarding job that writes the recipe when main has none. A recipe
  * that lands on main by other means stops a live onboarding job. It reads main, not the sha a push named, so runs that
  * finish out of order still settle on the newest main.
@@ -29,7 +29,7 @@ export async function syncRepo(deps: SyncRepoDeps, { repo }: SyncRepoInput): Pro
   const reader = await deps.prReader(hostOf(repo));
   if (!reader) throw new Refused(notConnectedText(repo));
   const resolvedAt = deps.clock();
-  const mainSha = await reader.branchHead(repo, BASE_BRANCH);
+  const mainSha = await reader.branchHead(repo, await reader.defaultBranch(repo));
   const read = recipeRead(await reader.readFile(repo, RECIPE_PATH, mainSha));
   const kept = await keptRecipe(deps.db, repo, read);
   const warmFiles = kept ? await warmFilesAt(reader, repo, mainSha, kept) : null;

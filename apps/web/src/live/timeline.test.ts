@@ -524,7 +524,7 @@ describe("attempts", () => {
       at({ type: "attempt.retry_refused", payload: { from: ONE, request_id: requestId, reason: "close_refused", detail } }, "job"),
     ]);
     expect(merged.retryRefused).toEqual({ requestId, reason: "close_refused", detail, close: { number: 40, merged: true } });
-    expect(merged.items.at(-1)).toMatchObject({ kind: "notice", text: expect.stringContaining("PR #40 was merged on GitHub before the factory could close it, so its work is on main.") });
+    expect(merged.items.at(-1)).toMatchObject({ kind: "notice", text: expect.stringContaining("PR #40 was merged on GitHub before the factory could close it, so its work is on the base branch.") });
 
     const refused = foldFeed(asked, [closeStarted(40), at({ type: "effect.finished", payload: { effect_id: effectId, attempt: 1, result: { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] } } }, "job")]);
     expect(refused.items.at(-1)).toMatchObject({ kind: "notice", level: "warn", text: "PR #40 was not closed: The factory has not observed its own PR's author yet." });
