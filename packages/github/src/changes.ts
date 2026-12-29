@@ -1,4 +1,4 @@
-import { CHANGE_LIMITS } from "@factory/core";
+import { CHANGE_LIMITS, type RepoHost } from "@factory/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { GitSha } from "./http";
@@ -45,7 +45,26 @@ const folded = (segment: string) =>
 
 export const isGitHubPath = (path: string) => folded(path.split("/")[0] ?? "") === ".github";
 
-export const gitHubPaths = (set: ChangeSet) => set.files.map((file) => file.path).filter(isGitHubPath);
+/**
+ * What GitLab runs or enforces from the repository: the pipeline file, any file named like one, and .gitlab, which holds
+ * CODEOWNERS and the usual includes. A pipeline can include any other path too, which no name can tell.
+ */
+export const isGitLabCiPath = (path: string) => {
+  const segments = path.split("/").map(folded);
+  return segments[0] === ".gitlab" || /\.gitlab-ci\.ya?ml$/.test(segments.at(-1) ?? "");
+};
+
+const HOST_CONFIG = {
+  github: { is: isGitHubPath, reason: "github_files", where: "Files under .github" },
+  gitlab: { is: isGitLabCiPath, reason: "gitlab_ci_files", where: "GitLab CI files" },
+} as const satisfies Record<RepoHost, { is: (path: string) => boolean; reason: string; where: string }>;
+
+/** The changed files the repo's host acts on by itself, which the factory never pushes. */
+export function hostConfigEdits(set: ChangeSet, host: RepoHost) {
+  const { is, reason, where } = HOST_CONFIG[host];
+  const paths = set.files.map((file) => file.path).filter(is);
+  return paths.length > 0 ? { reason, detail: `${where}: ${paths.join(", ")}` } : null;
+}
 
 export const blobSha = (content: Buffer) =>
   createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");

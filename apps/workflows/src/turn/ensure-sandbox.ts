@@ -5,7 +5,7 @@ import { FACTORY_ROOT } from "@factory/driver/host";
 import { randomBytes } from "node:crypto";
 import { Refused } from "../failure";
 import { createFromReadySnapshot, readySnapshot, type WarmFor } from "../snapshot-sandbox";
-import type { CloneCredential, GitHubBlock, TurnDeps, WorkspaceSource } from "./deps";
+import type { CloneCredential, HostBlock, TurnDeps, WorkspaceSource } from "./deps";
 
 const q = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
 
@@ -53,7 +53,7 @@ export async function attachSandbox(deps: TurnDeps, p: TurnProgress, name: strin
   return { kind: "attached", sandboxId: sandbox.id };
 }
 
-export type Prepared = { kind: "prepared"; path: string; baseSha: string; mode: WorkspaceSource["mode"] } | { kind: "blocked"; outcome: GitHubBlock };
+export type Prepared = { kind: "prepared"; path: string; baseSha: string; mode: WorkspaceSource["mode"] } | { kind: "blocked"; outcome: HostBlock };
 
 export const TOKEN_LEFT_EXIT = 3;
 export const NO_MAIN_EXIT = 4;
@@ -87,7 +87,7 @@ function withToken(tokenFile: string, root: string, user: string | null, dir: st
   ];
 }
 
-const authHeader = `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$token" | base64 | tr -d '\\n')"`;
+const authHeader = ({ username }: CloneCredential) => `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf '%s:%s' ${q(username)} "$token" | base64 | tr -d '\\n')"`;
 
 export async function prepareWorkspace(deps: TurnDeps, p: TurnProgress, sandboxId: SandboxId): Promise<Prepared> {
   const { source } = deps;
@@ -128,7 +128,7 @@ export async function prepareWorkspace(deps: TurnDeps, p: TurnProgress, sandboxI
       `if [ ! -d ${dir}/.git ]; then`,
       `  rm -rf ${tmp}`,
       `  install -d ${owned}${tmp}`,
-      `  ${authHeader}`,
+      `  ${authHeader(credential)}`,
       `  if ! out=$(LC_ALL=C ${git} -c credential.helper= -c core.askPass= clone -q --single-branch --branch main -- ${q(credential.cloneUrl)} ${tmp} 2>&1); then`,
       `    echo "$out" >&2`,
       `    case "$out" in *"Remote branch main not found"*) exit ${NO_MAIN_EXIT};; esac`,
@@ -149,7 +149,7 @@ const AGENT_CONFIG_OFF = ["core.hooksPath=/dev/null", "gc.auto=0", "maintenance.
   .map((c) => `-c ${c}`)
   .join(" ");
 
-export type Refreshed = { kind: "refreshed"; baseSha: string } | { kind: "blocked"; outcome: GitHubBlock };
+export type Refreshed = { kind: "refreshed"; baseSha: string } | { kind: "blocked"; outcome: HostBlock };
 
 /**
  * The token never reaches a process running as the agent's user, which a process the agent left behind could read, nor
@@ -189,7 +189,7 @@ export async function refreshBase(deps: TurnDeps, p: TurnProgress, sandboxId: Sa
         `token=$(cat ${q(tokenFile)}); rm -f ${q(tokenFile)}`,
         "export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null",
         `[ -d ${mirror} ] || git init -q --bare ${mirror}`,
-        authHeader,
+        authHeader(credential),
         `if ! out=$(LC_ALL=C git -C ${mirror} -c credential.helper= -c core.askPass= -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags -- ${q(credential.cloneUrl)} +refs/heads/main:refs/heads/main 2>&1); then`,
         `  echo "$out" >&2`,
         `  case "$out" in *"couldn't find remote ref"*) exit ${NO_MAIN_EXIT};; esac`,
@@ -227,7 +227,7 @@ export interface CommitTarget {
   sha: string;
 }
 
-export type CheckedOut = { kind: "checked_out" } | { kind: "blocked"; outcome: GitHubBlock };
+export type CheckedOut = { kind: "checked_out" } | { kind: "blocked"; outcome: HostBlock };
 
 /** The checkout at `<workspace root>/<key>` is the agent's once handed over, so its HEAD is read as the agent, with git's hooks off. */
 export async function checkoutHead(deps: Pick<CheckoutDeps, "sandboxes" | "workspace">, sandboxId: SandboxId, key: string): Promise<string> {
@@ -283,7 +283,7 @@ export async function checkoutCommit(deps: CheckoutDeps, sandboxId: SandboxId, t
       ...holdLock(deps, target.key),
       `token=$(cat ${q(tokenFile)}); rm -f ${q(tokenFile)}`,
       ...begin,
-      authHeader,
+      authHeader(credential),
       `if ! out=$(LC_ALL=C ${rootGit} -C ${tmp} -c credential.helper= -c core.askPass= -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags --depth 1 -- ${q(credential.cloneUrl)} ${q(target.sha)} 2>&1); then`,
       `  echo "$out" >&2`,
       "  exit 1",

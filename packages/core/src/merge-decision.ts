@@ -4,6 +4,7 @@ import { matchesAny } from "./globs";
 import type { JobPurpose } from "./onboarding";
 import { missingPermissionText, type PrSnapshot } from "./pr-view";
 import { RECIPE_PATH } from "./recipe";
+import type { RepoHost } from "./repo-host";
 
 export const AUTONOMY_LEVELS = ["off", "trial", "auto"] as const;
 export const autonomySchema = z.enum(AUTONOMY_LEVELS);
@@ -24,9 +25,11 @@ export const MERGE_METHOD: MergeMethod = "squash";
 
 export const FOREIGN_HEAD = "The branch has commits the factory did not make.";
 export const NOT_FACTORY_PR = "The PR is not the factory's own PR against main.";
+export const GITLAB_MERGE = "Review and merge it in GitLab. The factory does not merge merge requests.";
 export const NO_CI = "No CI ran on this repo. A human must review.";
 export const DRAFT = "The PR is a draft.";
 export const ONBOARDING_REVIEW = "The pull request adds the repo's recipe; the owner reviews every recipe PR.";
+const CONFLICTS = "The pull request conflicts with its base branch.";
 const CHECKS_RUNNING = "Checks are still running on the latest commit.";
 const MERGEABILITY_UNKNOWN = "GitHub is still checking whether the pull request merges cleanly.";
 const WAITS: Readonly<Record<string, string>> = { [CHECKS_RUNNING]: "checks", [MERGEABILITY_UNKNOWN]: "GitHub's mergeability check" };
@@ -37,9 +40,10 @@ const bugbotFailed = (conclusion: string) => `Bugbot's run ended ${conclusion}, 
 
 export const refusedReason = (detail: string) => `The factory's merge was refused: ${detail}`;
 
-const TRUSTED = [".github/**", RECIPE_PATH];
+const TRUSTED: Record<RepoHost, readonly string[]> = { github: [".github/**", RECIPE_PATH], gitlab: [".gitlab-ci.yml", ".gitlab/**", RECIPE_PATH] };
 
 export interface MergeInput {
+  host: RepoHost;
   pr: Pick<PrSnapshot, "headSha" | "draft" | "mergeable" | "checks" | "bugbot" | "baseRef" | "author" | "reviews" | "files" | "filesTruncated">;
   headOwned: boolean;
   assessment: MergeAssessment | null;
@@ -66,8 +70,8 @@ export function standingChangesRequested(reviews: PrSnapshot["reviews"]): string
 
 const listed = (paths: readonly string[]) => `${paths.slice(0, 3).join(", ")}${paths.length > 3 ? ` and ${paths.length - 3} more` : ""}`;
 
-export function trustEditsOf(files: readonly { path: string }[]): string[] {
-  const hits = files.map((f) => f.path).filter((path) => matchesAny(path, TRUSTED));
+export function trustEditsOf(files: readonly { path: string }[], host: RepoHost = "github"): string[] {
+  const hits = files.map((f) => f.path).filter((path) => matchesAny(path, TRUSTED[host]));
   return hits.length === 0 ? [] : [`The pull request edits what the checks trust: ${listed(hits)}.`];
 }
 
@@ -77,15 +81,27 @@ function onboardingScopeOf(pr: Pick<PrSnapshot, "files" | "filesTruncated">): st
   const others = pr.files.map((f) => f.path).filter((path) => path !== RECIPE_PATH);
   if (others.length > 0) return [`The onboarding pull request may only add ${RECIPE_PATH}, and it also changes ${listed(others)}.`];
   const recipe = pr.files.find((f) => f.path === RECIPE_PATH);
-  return recipe?.status !== "added" ? [`The onboarding pull request must add ${RECIPE_PATH}, and GitHub does not list it as added.`] : [];
+  return recipe?.status !== "added" ? [`The onboarding pull request must add ${RECIPE_PATH}, and the diff does not list it as added.`] : [];
 }
 
-export function factBlockers(input: Pick<MergeInput, "pr" | "headOwned" | "purpose">): string[] {
+/** The factory reads no pipelines or approvals on GitLab, so it names only what it knows and leaves the merge to a person. */
+function gitLabBlockers({ pr, headOwned, purpose }: Pick<MergeInput, "pr" | "headOwned" | "purpose">): string[] {
+  return [
+    GITLAB_MERGE,
+    ...(headOwned ? [] : [FOREIGN_HEAD]),
+    ...(pr.baseRef === "main" ? [] : [NOT_FACTORY_PR]),
+    ...(pr.mergeable === "conflicting" ? [CONFLICTS] : []),
+    ...(purpose === "onboarding" ? onboardingScopeOf(pr) : trustEditsOf(pr.files, "gitlab")),
+  ];
+}
+
+export function factBlockers(input: Pick<MergeInput, "host" | "pr" | "headOwned" | "purpose">): string[] {
+  if (input.host === "gitlab") return gitLabBlockers(input);
   const { pr } = input;
   const blockers: string[] = [];
   if (!input.headOwned) blockers.push(FOREIGN_HEAD);
   if (pr.baseRef !== "main" || !pr.author.endsWith("[bot]")) blockers.push(NOT_FACTORY_PR);
-  if (pr.mergeable === "conflicting") blockers.push("The pull request conflicts with its base branch.");
+  if (pr.mergeable === "conflicting") blockers.push(CONFLICTS);
   if (pr.mergeable === "unknown") blockers.push(MERGEABILITY_UNKNOWN);
   if (pr.checks.kind === "missing_permission") blockers.push(`${missingPermissionText(pr.checks)}.`);
   else if (pr.checks.value.kind === "failure") blockers.push("A check failed on the latest commit.");
@@ -122,7 +138,15 @@ const bugbotWait = (input: MergeInput): string[] => {
   return bugbot.kind === "wait" ? [bugbot.reason] : [];
 };
 
+const gitLabReasons = (input: MergeInput): string[] => [
+  ...(input.purpose === "onboarding" ? [ONBOARDING_REVIEW] : []),
+  ...agentReasons(input),
+  ...(input.pr.draft ? [DRAFT] : []),
+  ...input.limits,
+];
+
 export function policyReasons(input: MergeInput): string[] {
+  if (input.host === "gitlab") return gitLabReasons(input);
   const bugbot = bugbotDemand(input);
   // First, because the inbox row shows one reason beside the owner's Merge.
   const reasons: string[] = input.purpose === "onboarding" ? [ONBOARDING_REVIEW] : [];
@@ -141,6 +165,7 @@ export function policyReasons(input: MergeInput): string[] {
 export function decideMerge(input: MergeInput): MergeVerdict {
   const blockers = factBlockers(input);
   const policy = policyReasons(input);
+  if (input.host === "gitlab") return { outcome: "handover", blockers, reasons: policy, waitingOn: [] };
   const held = bugbotWait(input);
   const reasons = [...policy, ...held];
   const blockerWaits = blockers.flatMap((b) => WAITS[b] ?? []);

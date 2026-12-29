@@ -1,4 +1,5 @@
 import {
+  hostLabel,
   type ActionState,
   ActorId,
   foldReactorFailure,
@@ -379,7 +380,7 @@ export const isStopping = (view: JobView): boolean => stopOf(view) !== null && v
 
 export const CANCEL_DEADLINE_TEXT = "The agent did not stop in time, so the factory ended the turn.";
 
-export const retryFactsOf = (view: JobView): RetryFacts => ({ stage: view.stage, attempt: view.attempt, retrying: view.retry !== null, prDispatched: view.pr !== null || view.prDispatched });
+export const retryFactsOf = (view: JobView): RetryFacts => ({ stage: view.stage, attempt: view.attempt, retrying: view.retry !== null, host: hostLabel(view.repo ?? ""), prDispatched: view.pr !== null || view.prDispatched });
 
 /** What the message box does in this state, as the reactor routes it (contract §3.1). Null: the job takes no message. */
 export type MessageRoute = "steer" | "continue" | "send_back";
@@ -622,7 +623,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "pr.observed":
       view.merge = { ...view.merge, prState: event.payload.observation.state };
       if (event.payload.observation.state !== "closed") return;
-      return add({ key, at, kind: "notice", turn: null, level: "warn", text: `PR #${event.payload.observation.number} was closed on GitHub.` });
+      return add({ key, at, kind: "notice", turn: null, level: "warn", text: `PR #${event.payload.observation.number} was closed on ${hostLabel(view.repo ?? "")}.` });
     case "merge.decided": {
       const { head_sha, outcome, blockers, reasons } = event.payload;
       const merging = view.merge.merging?.includes(`:${head_sha}:`) ? view.merge.merging : null;
@@ -652,7 +653,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "effect.failed": {
       const { effect_id, error, next_at } = event.payload;
       if (next_at === null && view.merge.merging === effect_id) view.merge = { ...view.merge, merging: null };
-      return add({ key, at, kind: "notice", turn: null, level: next_at ? "warn" : "error", text: next_at ? `A GitHub write failed and is retried: ${error}` : `A GitHub write gave up: ${error}` });
+      return add({ key, at, kind: "notice", turn: null, level: next_at ? "warn" : "error", text: next_at ? `A ${hostLabel(view.repo ?? "")} write failed and is retried: ${error}` : `A ${hostLabel(view.repo ?? "")} write gave up: ${error}` });
     }
     case "reactor.failed": {
       const { attempt, step, error, n, since, retry_at } = event.payload;
@@ -670,7 +671,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "merge.recorded": {
       const { number, via, by } = event.payload;
       view.merge = { ...view.merge, prState: "merged", merging: null, watch: via === "factory" ? { at: new Date(at), state: null, detail: null, revertNumber: null, retried: false } : null };
-      return add({ key, at, kind: "notice", turn: null, level: "info", text: via === "human" ? `PR #${number} was merged on GitHub${by ? ` by ${by}` : ""}.` : `PR #${number} was merged.` });
+      return add({ key, at, kind: "notice", turn: null, level: "info", text: via === "human" ? `PR #${number} was merged on ${hostLabel(view.repo ?? "")}${by ? ` by ${by}` : ""}.` : `PR #${number} was merged.` });
     }
     case "watch.ended": {
       const { state, detail, revert_number } = event.payload;
@@ -803,7 +804,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       const refusal = { requestId: event.payload.request_id, reason: event.payload.reason, detail: event.payload.detail, close };
       view.retry = null;
       view.retryRefused = refusal;
-      return add({ key, at, kind: "notice", turn: null, level: "warn", text: `Retry job was refused. ${retryRefusedText(refusal)}` });
+      return add({ key, at, kind: "notice", turn: null, level: "warn", text: `Retry job was refused. ${retryRefusedText(refusal, view.repo)}` });
     }
     case "driver.changed": {
       const { attempt, how, driver, previous, note, by } = event.payload;

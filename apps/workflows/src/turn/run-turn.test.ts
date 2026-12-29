@@ -955,7 +955,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
         const url = new URL(trunk.cloneUrl);
         url.username = "";
         url.password = "";
-        const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: url.toString(), token: trunk.token, revoke: async () => {} }) } });
+        const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: trunk.token, revoke: async () => {} }) } });
         expect(await runTurn(s.deps, s.claimed.turn, run("trn-no-main"))).toEqual({ turnId: s.claimed.turn, outcome: "failed_start" });
         const [job] = await pg.db.select().from(schema.jobs).where(eq(schema.jobs.id, s.claimed.job));
         expect(job?.stage).toBe("failed");
@@ -1116,7 +1116,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
       const url = new URL(from.cloneUrl);
       url.username = "";
       url.password = "";
-      const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: url.toString(), token: from.token, revoke: async () => {} }) }, ...over });
+      const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: from.token, revoke: async () => {} }) }, ...over });
       expect((await runTurn(s.deps, s.claimed.turn, run("trn-first"))).outcome).toBe("done");
       const turn = turnIdOf(s.claimed.job, s.claimed.attempt, 2);
       const cause = { kind: "conflict", head: "c".repeat(40), round: 1 } as const;
@@ -1231,7 +1231,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
       async () => {
         const c = await conflictTurn();
         try {
-          c.s.deps.source = { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: "http://127.0.0.1:9/gone.git", token: c.from.token, revoke: async () => {} }) };
+          c.s.deps.source = { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: "http://127.0.0.1:9/gone.git", username: "x-access-token", token: c.from.token, revoke: async () => {} }) };
           expect(await runTurn(c.s.deps, c.turn, run("trn-conflict", true))).toEqual({ turnId: c.turn, outcome: "failed_start" });
           expect(holdingToken(c.from.token), "files holding the token").toEqual([]);
         } finally {

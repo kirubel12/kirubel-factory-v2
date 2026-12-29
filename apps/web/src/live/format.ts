@@ -112,6 +112,8 @@ export const OUTCOME_TEXT: Record<TurnOutcome, string> = {
   stopped_deadline: "stopped at the deadline",
   failed_no_github_app: "no GitHub App is set up",
   failed_github_not_installed: "GitHub App not installed",
+  failed_no_gitlab: "GitLab is not connected",
+  failed_gitlab_no_access: "the GitLab token cannot reach the project as Maintainer",
   failed_not_connected: "the harness is not connected; connect it on the Connect page",
   failed_setup: "the repository's setup failed",
   interrupted: "interrupted",
@@ -219,7 +221,7 @@ export const formatUtc = (at: Date, now: Date) => `${formatDateTime(at, now, "UT
 
 export const FAILURE_TEXT: Readonly<Record<FailureCause, string>> = {
   stop: "Stopped",
-  closed: "PR closed on GitHub",
+  closed: "PR closed by hand",
   turn_failed: "A turn failed",
   report: "The agent could not do the task",
   watchdog: "Given up by an older factory",
@@ -246,16 +248,18 @@ export interface RetryFacts {
   stage: Stage;
   attempt: number;
   retrying: boolean;
+  /** Where the job's PR lives, such as GitHub. */
+  host: string;
   /** The attempt dispatched a PR for some turn, or holds one. */
   prDispatched: boolean;
 }
 
 /**
  * What an open Retry job waits for, said the same in the header's pill, the retry card and the Inbox. An attempt that
- * dispatched a PR waits on GitHub first: the reactor reads the branch's PR, and closes an open one as superseded,
+ * dispatched a PR waits on its host first: the reactor reads the branch's PR, and closes an open one as superseded,
  * before attempt n + 1 starts.
  */
-export function retryWaitOf({ stage, attempt, retrying, prDispatched }: RetryFacts): string | null {
+export function retryWaitOf({ stage, attempt, retrying, host, prDispatched }: RetryFacts): string | null {
   if (stage !== "failed" || !retrying) return null;
-  return prDispatched ? "Waiting on GitHub" : `Starting attempt ${attempt + 1}`;
+  return prDispatched ? `Waiting on ${host}` : `Starting attempt ${attempt + 1}`;
 }

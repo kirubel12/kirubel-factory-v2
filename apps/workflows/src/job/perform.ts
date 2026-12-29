@@ -1,4 +1,4 @@
-import { AS_FACTORY, COMMAND_STOP_DEADLINE_MS, UNSTOPPED_COMMAND_STEP, causeKey, checksKey, commandRunKey, type ControlState, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, type RunMemory, STOP_CAUSE, stoppedTurnOutcome } from "@factory/core";
+import { AS_FACTORY, COMMAND_STOP_DEADLINE_MS, UNSTOPPED_COMMAND_STEP, causeKey, checksKey, commandRunKey, type ControlState, hostOf, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, notConnectedText, type RunMemory, STOP_CAUSE, stoppedTurnOutcome, syncRepoKey } from "@factory/core";
 import type { PrReader } from "@factory/github";
 import { dispatchFirstPr, failEffect, finishEffect, recordGaveUp, dispatchTurn, endLostTurn, endPendingTurn, type JobFact, kickWaitingJobs, loadJobProgress, PayloadTooLarge, recordChecksFact, recordCommandFact, recordIntent, recordJobFact, requestTurn, revivePr, reviveTurn } from "@factory/db";
 import { ZodError } from "zod";
@@ -169,7 +169,7 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
     }
     case "request_stop": {
       const result = await recordIntent(deps.db, AS_FACTORY, p.job.id, { kind: "stop", requestId: null, reason: step.reason });
-      deps.log("reactor stopped a job whose PR was closed on GitHub", { job: p.job.id, result });
+      deps.log("reactor stopped a job whose PR was closed on its host", { job: p.job.id, result });
       return reads;
     }
     case "record": {
@@ -198,6 +198,7 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
         deps.log("reactor recorded a fact", { job: p.job.id, fact: factLog(fact), recorded: stored });
         return reads;
       }
+      if (step.fact.kind === "human_merge") await syncMergedMain(deps, p, step.fact.observation.mergedSha);
       const recorded = await recordJobFact(deps.db, p, step.fact);
       deps.log("reactor recorded a fact", { job: p.job.id, fact: factLog(step.fact), recorded });
       const settles = step.fact.kind === "job_settled" || step.fact.kind === "human_merge";
@@ -205,6 +206,13 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
       return reads;
     }
   }
+}
+
+/** GitLab sends the factory no push webhook, so the merge it sees is its sign that main moved. It starts before the fact is stored, so a crash in between starts it again under the same key. */
+async function syncMergedMain(deps: JobDeps, p: JobProgress, mergedSha: string | null): Promise<void> {
+  const { repo } = p.job;
+  if (hostOf(repo) !== "gitlab" || !mergedSha) return;
+  await deps.tasks.start("syncRepo", [{ repo }], syncRepoKey(repo, { cause: "push", sha: mergedSha }));
 }
 
 /** Terminates a sandbox the reactor gives up on and records it released, so no later step uses or releases it again. */
@@ -236,8 +244,8 @@ function factLog(fact: Extract<JobStep, { kind: "record" }>["fact"]) {
 }
 
 async function observe(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { kind: "observe_pr" }>, reads: RunMemory): Promise<RunMemory> {
-  const reader = await deps.prReader();
-  if (!reader) return { ...reads, prUnreadable: { reason: "no GitHub App is set up", retryMs: JOB_LIMITS.quietPrPollMs } };
+  const reader = await deps.prReader(hostOf(p.job.repo));
+  if (!reader) return { ...reads, prUnreadable: { reason: notConnectedText(p.job.repo), retryMs: JOB_LIMITS.quietPrPollMs } };
   try {
     const reread = step.only !== null && reads.pr !== null;
     const pr = reread && reads.pr ? await rereadPull(reader, p.job.repo, reads.pr, deps.clock) : await observePr(reader, p.job.repo, step.number, { seenAt: p.pr?.headSeenAt, required: p.pr?.required, now: deps.clock });
@@ -250,8 +258,8 @@ async function observe(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { k
 }
 
 async function findPr(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { kind: "find_pr" }>, reads: RunMemory): Promise<RunMemory> {
-  const reader = await deps.prReader();
-  if (!reader) return { ...reads, prUnreadable: { reason: "no GitHub App is set up", retryMs: JOB_LIMITS.quietPrPollMs } };
+  const reader = await deps.prReader(hostOf(p.job.repo));
+  if (!reader) return { ...reads, prUnreadable: { reason: notConnectedText(p.job.repo), retryMs: JOB_LIMITS.quietPrPollMs } };
   try {
     const found = await reader.openPullOf(p.job.repo, step.branch);
     deps.log("reactor asked the branch for an open PR", { job: p.job.id, branch: step.branch, found: found && { number: found.number, headSha: found.headSha } });
@@ -272,8 +280,8 @@ function unreadableOrRethrow(deps: JobDeps, p: JobProgress, reader: PrReader, re
 const checksAt = async (reader: PrReader, p: JobProgress, sha: string, now: Date): Promise<MainObservation> => mainObservationOf(sha, await reader.checks(p.job.repo, sha), p.merge?.at ?? now, now);
 
 async function observeMain(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { kind: "observe_main" }>, reads: RunMemory): Promise<RunMemory> {
-  const reader = await deps.prReader();
-  if (!reader) return { ...reads, main: { mergeId: step.mergeId, failed: "no GitHub App is set up", at: deps.clock() } };
+  const reader = await deps.prReader(hostOf(p.job.repo));
+  if (!reader) return { ...reads, main: { mergeId: step.mergeId, failed: notConnectedText(p.job.repo), at: deps.clock() } };
   try {
     const main = await checksAt(reader, p, step.sha, deps.clock());
     let compared: MainObservation | null = null;
@@ -295,8 +303,8 @@ async function observeMain(deps: JobDeps, p: JobProgress, step: Extract<JobStep,
 
 async function evidence(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { kind: "collect_evidence" }>, reads: RunMemory): Promise<RunMemory> {
   const { need } = step;
-  const reader = await deps.prReader();
-  if (!reader) return { ...reads, evidence: { key: need.key, failed: "refused", reason: "no GitHub App is set up." } };
+  const reader = await deps.prReader(hostOf(p.job.repo));
+  if (!reader) return { ...reads, evidence: { key: need.key, failed: "refused", reason: `${notConnectedText(p.job.repo)}.` } };
   const before = reader.reads().gets;
   const started = deps.clock().getTime();
   try {

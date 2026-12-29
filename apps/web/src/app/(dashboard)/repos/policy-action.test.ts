@@ -1,4 +1,4 @@
-import { type Action, actorOf, can, DEFAULT_REPO_POLICY, RepoFullName, type Role } from "@factory/core";
+import { type Action, actorOf, can, DEFAULT_REPO_POLICY, GITLAB_AUTONOMY_REASON, RepoFullName, type Role } from "@factory/core";
 import { claimJob, createDatabase, type Database, listRepoPolicies, listRepos, repoStream, saveConnection, schema, sealingKeysFrom, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
@@ -84,6 +84,17 @@ describeDb("the Repositories page's policy action", () => {
     expect(await policy()).toEqual({ autonomy: "trial", maxRunning: 2, defaultHarness: "codex", defaultModel: "gpt-6.2-sol", requireBugbot: true });
     expect(await facts()).toHaveLength(2);
     expect(kicked.filter((key) => key.startsWith(`advanceJob:${held.job}:intent:`)), "the waiting job is kicked once the cap rises").toHaveLength(1);
+  });
+
+  test("a GitLab repo refuses every autonomy but Off, says why at the field, and writes nothing", async () => {
+    const repo = RepoFullName.parse("gitlab:acme/policy");
+    await seedRepo(database!.db, repo);
+    const saved = async () => (await listRepoPolicies(database!.db)).find((row) => row.fullName === repo);
+    const before = await saved();
+    for (const autonomy of ["trial", "auto"]) {
+      expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ repo, autonomy, revision: String(before?.revision ?? 0) }))).toMatchObject({ kind: "error", field: "autonomy", message: GITLAB_AUTONOMY_REASON });
+    }
+    expect(await saved()).toEqual(before!);
   });
 
   test("a checked Bugbot toggle requires the review, and an unchecked one, which the form leaves out, lifts it", async () => {

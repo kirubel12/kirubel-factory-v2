@@ -1,4 +1,4 @@
-import { type ActionRefusal, MAX_ATTEMPTS, type No } from "@factory/core";
+import { hostLabel, type ActionRefusal, MAX_ATTEMPTS, type No } from "@factory/core";
 import type { IntentRefusal } from "@factory/db";
 import type { StoredEvent } from "@factory/events";
 
@@ -118,15 +118,16 @@ export type RetryClose = { number: number; merged: boolean };
 
 export type RetryRefusal = Pick<Extract<StoredEvent, { type: "attempt.retry_refused" }>["payload"], "reason" | "detail"> & { close: RetryClose | null };
 
-export function retryRefusedText({ reason, detail, close }: RetryRefusal): string {
+export function retryRefusedText({ reason, detail, close }: RetryRefusal, repo: string | null = null): string {
+  const host = hostLabel(repo ?? "");
   const name = close ? `PR #${close.number}` : "the PR";
   const message = detail.replace(/\.$/, "");
   switch (reason) {
     case "close_refused":
-      if (close?.merged) return `${name} was merged on GitHub before the factory could close it, so its work is on main. Press Retry again only to start a new attempt anyway. That attempt is not told about ${name}.`;
-      return `${close ? name : "The PR"} was not closed: ${message}. Close ${name} on GitHub, then press Retry again.`;
+      if (close?.merged) return `${name} was merged on ${host} before the factory could close it, so its work is on main. Press Retry again only to start a new attempt anyway. That attempt is not told about ${name}.`;
+      return `${close ? name : "The PR"} was not closed: ${message}. Close ${name} on ${host}, then press Retry again.`;
     case "close_failed":
-      return `Closing ${name} kept failing: ${message}. Close ${name} on GitHub, then press Retry again.`;
+      return `Closing ${name} kept failing: ${message}. Close ${name} on ${host}, then press Retry again.`;
     case "pr_not_owned":
       return detail;
   }

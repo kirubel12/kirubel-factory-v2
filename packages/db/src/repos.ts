@@ -1,4 +1,4 @@
-import { type ActorId, type JobId, type RepoFullName, RepoPolicy, repoPolicyChanges } from "@factory/core";
+import { type ActorId, initialAutonomy, type JobId, type RepoFullName, RepoPolicy, repoPolicyChanges } from "@factory/core";
 import { type EventSpec, repoAdded, repoEnabledChanged, repoPolicyChanged } from "@factory/events";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -96,9 +96,9 @@ export async function isRegisteredRepo(db: Queryable, name: RepoFullName): Promi
   return row !== undefined;
 }
 
-/** Registers the repo with the table defaults; a repo already registered keeps its row as it is. */
+/** Registers the repo with the default policy; a repo already registered keeps its row as it is. */
 export async function seedRepo(db: Queryable, name: RepoFullName): Promise<void> {
-  await db.insert(repos).values({ fullName: name }).onConflictDoNothing();
+  await db.insert(repos).values({ fullName: name, autonomy: initialAutonomy(name) }).onConflictDoNothing();
 }
 
 export type RepoRequest = { repo: RepoFullName; by: ActorId; requestId: string };
@@ -111,7 +111,7 @@ export async function addRepo(db: Db, request: RepoRequest): Promise<AddRepoResu
   return withRetries(() =>
     db.transaction(async (tx): Promise<AddRepoResult> => {
       if (await wasRecorded(tx, key)) return "repeated";
-      const inserted = await tx.insert(repos).values({ fullName: repo, enabled: true }).onConflictDoNothing().returning({ fullName: repos.fullName });
+      const inserted = await tx.insert(repos).values({ fullName: repo, enabled: true, autonomy: initialAutonomy(repo) }).onConflictDoNothing().returning({ fullName: repos.fullName });
       if (inserted.length > 0) {
         await recordRepoFact(tx, repo, repoAdded, { by, request_id: requestId }, key);
         return "added";

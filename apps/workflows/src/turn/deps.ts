@@ -21,12 +21,14 @@ export const TURN_TIMINGS: TurnTimings = {
   setupMs: 20 * 60_000,
 };
 
-export type GitHubBlock = Extract<TurnOutcome, "failed_no_github_app" | "failed_github_not_installed">;
+export type HostBlock = Extract<TurnOutcome, "failed_no_github_app" | "failed_github_not_installed" | "failed_no_gitlab" | "failed_gitlab_no_access">;
 
-export type RepoAccess = { kind: "granted" } | { kind: "blocked"; outcome: GitHubBlock };
+export type RepoAccess = { kind: "granted" } | { kind: "blocked"; outcome: HostBlock };
 
 export interface CloneCredential {
   cloneUrl: string;
+  /** The user name the host takes with `token` over HTTPS. */
+  username: string;
   token: string;
   revoke(): Promise<void>;
 }

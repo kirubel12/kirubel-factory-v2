@@ -42,6 +42,7 @@ export * as schema from "./schema";
 export * from "./streams";
 export { append, type Appended, type AppendOptions, insertEvents, MAX_PAYLOAD_BYTES, type NewEvent, PayloadTooLarge, VersionConflict } from "./store";
 export * from "./github-app";
+export * from "./gitlab-connection";
 export {
   approveLogin,
   cancelLogin,

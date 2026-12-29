@@ -26,6 +26,7 @@ export * from "./questions";
 export * from "./reactor-failure";
 export * from "./reconcile-gate";
 export * from "./recipe";
+export * from "./repo-host";
 export * from "./repo-policy";
 export * from "./retention";
 export * from "./retry";

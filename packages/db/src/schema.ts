@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import type { PrFold } from "./pr-fold";
 import type { QuestionRow } from "./question";
 import type { ReactorFailureRow } from "./reactor-failures";
-import { bigint, bigserial, boolean, check, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /** The human types as a SQL literal list. The partial index and listActivity share it, so the planner can prove the index covers the query. */
 export const HUMAN_TYPE_LIST = sql.raw(HUMAN_TYPES.map((type) => `'${type}'`).join(", "));
@@ -58,6 +58,7 @@ export const repos = pgTable(
   },
   (t) => [
     check("repos_autonomy", sql`${t.autonomy} in ('off', 'trial', 'auto')`),
+    check("repos_gitlab_autonomy", sql`${t.fullName} not like 'gitlab:%' or ${t.autonomy} = 'off'`),
     check("repos_max_running", sql`${t.maxRunning} > 0`),
     check("repos_default_harness", sql`${t.defaultHarness} in (${HARNESS_LIST})`),
     check("repos_default_model", sql`${t.defaultModel} is null or ${t.defaultHarness} is not null`),
@@ -415,6 +416,21 @@ export const githubApp = pgTable(
     firstDeliveryAt: timestamp("first_delivery_at", { withTimezone: true }),
   },
   (t) => [check("github_app_one_row", sql`${t.singleton}`)],
+);
+
+/** Primary data: the factory's one GitLab account. `token` is a personal access token, sealed; the other columns are what GitLab said about it. */
+export const gitlabConnection = pgTable(
+  "gitlab_connection",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    token: text("token").notNull(),
+    username: text("username").notNull(),
+    userId: integer("user_id").notNull(),
+    tokenName: text("token_name").notNull(),
+    expiresOn: date("expires_on"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("gitlab_connection_one_row", sql`${t.singleton}`)],
 );
 
 /**

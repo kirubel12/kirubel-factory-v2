@@ -33,6 +33,7 @@
         "@factory/driver": "workspace:*",
         "@factory/events": "workspace:*",
         "@factory/github": "workspace:*",
+        "@factory/gitlab": "workspace:*",
         "@factory/sandbox": "workspace:*",
         "@factory/sources": "workspace:*",
         "@tailwindcss/postcss": "4.3.5",
@@ -71,6 +72,7 @@
         "@factory/db": "workspace:*",
         "@factory/driver": "workspace:*",
         "@factory/events": "workspace:*",
+        "@factory/gitlab": "workspace:*",
         "@factory/sandbox": "workspace:*",
         "@factory/sources": "workspace:*",
         "@renderinc/sdk": "1.10.0",
@@ -128,6 +130,17 @@
       "name": "@factory/github",
       "dependencies": {
         "@factory/core": "workspace:*",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@factory/testing": "workspace:*",
+      },
+    },
+    "packages/gitlab": {
+      "name": "@factory/gitlab",
+      "dependencies": {
+        "@factory/core": "workspace:*",
+        "@factory/github": "workspace:*",
         "zod": "4.6.7",
       },
       "devDependencies": {
@@ -346,6 +359,8 @@
     "@factory/events": ["@factory/events@workspace:packages/events"],
 
     "@factory/github": ["@factory/github@workspace:packages/github"],
+
+    "@factory/gitlab": ["@factory/gitlab@workspace:packages/gitlab"],
 
     "@factory/reconcile": ["@factory/reconcile@workspace:apps/reconcile"],
 

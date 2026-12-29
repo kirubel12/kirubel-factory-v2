@@ -1,6 +1,6 @@
 "use server";
 
-import { type JobId, RepoFullName, RepoPolicy } from "@factory/core";
+import { autonomyProblem, type JobId, RepoFullName, RepoPolicy } from "@factory/core";
 import { jobsAwaitingMerge, jobsWaitingForSlot, kickJobs, listRepos, loadSettings, setRepoPolicy } from "@factory/db";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -53,6 +53,8 @@ export async function saveRepoPolicy(_previous: RepoPolicyState, form: FormData)
     return { kind: "error", message: issue?.message ?? "That policy is not valid.", field: issue?.path[0] as RepoPolicyField | undefined };
   }
   const { repo, requestId, revision } = ids.data;
+  const barred = autonomyProblem(repo, next.data.autonomy);
+  if (barred) return { kind: "error", message: barred, field: "autonomy" };
   const harness = next.data.defaultHarness;
   const current = (await listRepos(db().db)).find((row) => row.fullName === repo)?.policy.defaultHarness ?? null;
   if (harness !== null && harness !== current && !(await harnessConnected(db().db, harness))) return { kind: "error", message: unconnectedDefault(harness), field: "defaultHarness" };

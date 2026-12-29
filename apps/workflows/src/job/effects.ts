@@ -1,6 +1,8 @@
 import {
   type Effect,
   effectBackoff,
+  hostOf,
+  notConnectedText,
   type EffectOf,
   type EffectOp,
   type EffectResult,
@@ -23,6 +25,7 @@ import {
 import { failEffect, finishEffect, recordGaveUp, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
 import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
+import { GitLabError, NotOnGitLab } from "@factory/gitlab";
 import { LinearError, type SourceLink } from "@factory/sources/link";
 import { linkOf } from "../sources/links";
 import { isCrash } from "./crash";
@@ -41,6 +44,8 @@ type Perform<Op extends EffectOp> = (ctx: EffectContext, effect: EffectOf<Op>) =
 
 const short = (sha: string) => sha.slice(0, 7);
 
+/** GitHub names the App's bot. On GitLab the factory is the token's user, whom no name tells apart, and the reader knows that user itself. */
+const isFactoryAuthor = (p: JobProgress, author: string) => hostOf(p.job.repo) === "gitlab" || author.endsWith("[bot]");
 
 async function mergePr(ctx: EffectContext, e: EffectOf<"merge_pr">): Promise<EffectResultOf<"merge_pr">> {
   const { reader, p, deps } = ctx;
@@ -152,7 +157,7 @@ async function prComment(ctx: EffectContext, e: EffectOf<"pr_comment">): Promise
   const { p, reader } = ctx;
   if (!p.pr || p.pr.number !== e.number) return { kind: "refused", reasons: [`#${e.number} is not this job's pull request${p.pr ? ` (#${p.pr.number})` : ""}.`] };
   const bot = p.pr.observed?.author;
-  if (!bot?.endsWith("[bot]")) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
+  if (!bot || !isFactoryAuthor(p, bot)) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
   const { commentId, action } = await reader.upsertComment(p.job.repo, e.number, jobCommentMarker(p.job.id), commentBody(p, e), bot);
   return { kind: "commented", commentId, action };
 }
@@ -170,7 +175,7 @@ async function closePr(ctx: EffectContext, e: EffectOf<"close_pr">): Promise<Eff
   const { p, reader, deps, observed } = ctx;
   if (observed?.number !== e.number) throw new Error(`close effect ${e.id} has no read of #${e.number}`);
   const bot = observed.author;
-  if (!bot.endsWith("[bot]")) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
+  if (!isFactoryAuthor(p, bot)) return { kind: "refused", reasons: ["The factory has not observed its own PR's author yet."] };
   const answer = await reader.close(p.job.repo, { number: e.number, headSha: e.headSha }, observed, { marker: supersededMarker(p.job.id), body: supersededBody(p, e) }, bot, {
     afterComment: () => deps.crash("after-close-comment"),
   });
@@ -217,8 +222,8 @@ async function runnerOf(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { 
     const link = await linkOf(deps.links, ref.source);
     return link ? { run: () => sourceNote(deps, p, effect, ref, link) } : { unavailable: `${ref.source} is not connected to the factory` };
   }
-  const reader = await deps.prReader();
-  if (!reader) return { unavailable: "no GitHub App is set up" };
+  const reader = await deps.prReader(hostOf(p.job.repo));
+  if (!reader) return { unavailable: notConnectedText(p.job.repo) };
   return { run: () => perform({ deps, p, reader, gate: step.gate, observed: reads.pr ?? reads.branchPr?.found ?? null }, effect) };
 }
 
@@ -238,9 +243,9 @@ function refusalResult(effect: Effect, error: unknown): EffectResult | null {
         ? `The App lacks ${error.needs.join(", ")}: ${error.detail}`
         : error instanceof GraphQLRefused
           ? error.errors.map((e) => e.message).join(" ")
-          : error instanceof LinearError
+          : error instanceof LinearError || error instanceof GitLabError || error instanceof NotOnGitLab
             ? error.message
-          : String(error);
+            : String(error);
   return effect.op === "merge_pr" || effect.op === "merge_revert" ? { kind: "blocked", message } : { kind: "refused", reasons: [message] };
 }
 
@@ -258,8 +263,8 @@ export async function performEffect(deps: JobDeps, p: JobProgress, step: Extract
     return reads;
   }
   const started = deps.clock().getTime();
-  const readsGitHub = effect.op !== "source_note" || sourceRefOf(p.job.id)?.source === "github";
-  const githubGets = async () => (readsGitHub ? (await deps.prReader())?.reads().gets : undefined) ?? reads.githubGets;
+  const readsHost = effect.op !== "source_note" || sourceRefOf(p.job.id)?.source === "github";
+  const githubGets = async () => (readsHost ? (await deps.prReader(effect.op === "source_note" ? "github" : hostOf(p.job.repo)))?.reads().gets : undefined) ?? reads.githubGets;
   let result: EffectResult;
   try {
     result = await runner.run();

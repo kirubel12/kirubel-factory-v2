@@ -93,7 +93,7 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
     const url = new URL(origin.cloneUrl);
     url.username = "";
     url.password = "";
-    return { cloneUrl: url.toString(), token: origin.token, revoke: async () => void revoked.push(origin.token) };
+    return { cloneUrl: url.toString(), username: "x-access-token", token: origin.token, revoke: async () => void revoked.push(origin.token) };
   };
 
   function deps(crash: (point: ChecksCrashPoint) => void = () => {}, over: Partial<ChecksDeps> = {}) {

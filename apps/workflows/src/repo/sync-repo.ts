@@ -1,9 +1,10 @@
-import { AS_FACTORY, FACTORY_ACTOR, type JobId, onboardingStepOf, type Recipe, RECIPE_PATH, type RecipeRead, recipeRead, RepoFullName, truncatedWarmFiles, warmFileLines } from "@factory/core";
+import { AS_FACTORY, FACTORY_ACTOR, hostOf, type JobId, notConnectedText, onboardingStepOf, type Recipe, RECIPE_PATH, type RecipeRead, recipeRead, RepoFullName, truncatedWarmFiles, warmFileLines } from "@factory/core";
 import { BASE_BRANCH, ClaimSuperseded, type Db, isRegisteredRepo, loadSettings, loadRepoRecipe, loadWarmTarget, newestOnboardingJob, noRecipeReadHolds, recordRecipeRead, submitIntent, type Tx, warmFilesDigest } from "@factory/db";
 import type { PrReader } from "@factory/github";
 import { intake, uuidOf } from "@factory/sources";
 import { z } from "zod";
 import { Refused } from "../failure";
+import type { HostReader } from "../host-reader";
 import { ensureWarmBuild, type WarmStart, type WarmStartDeps } from "../warm/build-warm-snapshot";
 
 export const SyncRepoInput = z.strictObject({ repo: RepoFullName });
@@ -11,7 +12,7 @@ export type SyncRepoInput = z.infer<typeof SyncRepoInput>;
 
 export interface SyncRepoDeps extends WarmStartDeps {
   db: Db;
-  prReader: () => Promise<PrReader | null>;
+  prReader: HostReader;
   clock: () => Date;
 }
 
@@ -25,8 +26,8 @@ export type SyncRepoResult = { read: RecipeRead["kind"]; mainSha: string; record
  */
 export async function syncRepo(deps: SyncRepoDeps, { repo }: SyncRepoInput): Promise<SyncRepoResult> {
   if (!(await isRegisteredRepo(deps.db, repo))) throw new Refused(`${repo} is not registered`);
-  const reader = await deps.prReader();
-  if (!reader) throw new Refused("no GitHub App is set up");
+  const reader = await deps.prReader(hostOf(repo));
+  if (!reader) throw new Refused(notConnectedText(repo));
   const resolvedAt = deps.clock();
   const mainSha = await reader.branchHead(repo, BASE_BRANCH);
   const read = recipeRead(await reader.readFile(repo, RECIPE_PATH, mainSha));

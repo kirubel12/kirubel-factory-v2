@@ -3,7 +3,7 @@
 import { GitPullRequestIcon } from "lucide-react";
 import { StageBadge } from "@/components/stage-badge";
 import { cn } from "@/lib/utils";
-import { computeSeconds } from "@factory/core";
+import { hostLabel, computeSeconds } from "@factory/core";
 import { LocalTime } from "@/components/local-time";
 import { Spend } from "@/components/spend";
 import { FAILURE_TEXT, outcomeText } from "../../live/format";
@@ -44,7 +44,7 @@ export function Attempts({ view, readAt }: { view: JobView; readAt: number }) {
               {row.pr ? (
                 <a href={row.pr.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">
                   <GitPullRequestIcon aria-hidden className="size-3" />#{row.pr.number}
-                  {row.pr.closedBy ? <span className="font-normal text-muted-foreground">{row.pr.closedBy === "factory" ? "superseded" : "closed on GitHub"}</span> : null}
+                  {row.pr.closedBy ? <span className="font-normal text-muted-foreground">{row.pr.closedBy === "factory" ? "superseded" : `closed on ${hostLabel(view.repo ?? "")}`}</span> : null}
                 </a>
               ) : null}
               <span className="ms-auto flex items-center gap-3 text-muted-foreground tabular-nums">

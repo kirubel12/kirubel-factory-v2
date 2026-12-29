@@ -26,9 +26,9 @@ const clip = (text: string, max: number) => {
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 };
 
-export const prTitle = (title: string) => clip(neutralize(title), PR_TITLE_MAX);
+export const prTitle = (title: string, disarm: (text: string) => string = neutralize) => clip(disarm(title), PR_TITLE_MAX);
 
-export const prBody = (body: string, factorySection = "") => {
+export const prBody = (body: string, factorySection = "", disarm: (text: string) => string = neutralize) => {
   const head = factorySection ? `${factorySection}\n\n${HEADER}` : HEADER;
-  return `${head}${clip(neutralize(body), PR_BODY_MAX - head.length - FOOTER.length)}${FOOTER}`;
+  return `${head}${clip(disarm(body), PR_BODY_MAX - head.length - FOOTER.length)}${FOOTER}`;
 };

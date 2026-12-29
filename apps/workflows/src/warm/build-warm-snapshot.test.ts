@@ -76,7 +76,7 @@ describeDb("a warm snapshot built in a local sandbox from a real clone", () => {
         const url = new URL(origin.cloneUrl);
         url.username = "";
         url.password = "";
-        return { cloneUrl: url.toString(), token: origin.token, revoke: async () => {} };
+        return { cloneUrl: url.toString(), username: "x-access-token", token: origin.token, revoke: async () => {} };
       };
       const hybrid = Object.assign(Object.create(api) as LocalSandboxApi, {
         snapshots: {
@@ -177,7 +177,7 @@ describeDb("warm snapshot builds against Postgres and a fake Render", () => {
       provisionHash,
       driver: {},
       workspace: { rootInSandbox: "/workspace", user: "runner" },
-      source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: "https://github.com/acme/warm.git", token: TOKEN, revoke: async () => {} }) },
+      source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: "https://github.com/acme/warm.git", username: "x-access-token", token: TOKEN, revoke: async () => {} }) },
       timings: TIMINGS,
       clock: () => new Date(),
       log: () => {},

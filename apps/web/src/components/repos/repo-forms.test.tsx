@@ -72,6 +72,14 @@ const policyForm = (policy: RepoPolicy, revision: number) => <RepoPolicyForm rep
 const maxRunning = () => document.querySelector<HTMLInputElement>('input[name="maxRunning"]')!;
 const submitPolicy = () => act(async () => fireEvent.submit(document.querySelector('form[aria-label="Policy of acme/web"]')!));
 
+test("a GitLab repo's policy offers only Off, says why, and has no Bugbot setting", async () => {
+  render(<RepoPolicyForm repo="gitlab:acme/web" policy={{ ...DEFAULT_REPO_POLICY, autonomy: "off" }} revision={1} connected={["claude"]} save={savePolicy} />);
+  const autonomy = document.querySelector<HTMLSelectElement>('select[name="autonomy"]')!;
+  expect([...autonomy.options].map((option) => option.value)).toEqual(["off"]);
+  expect(document.body.textContent).toContain("you review and merge each merge request there");
+  expect(document.querySelector('input[name="requireBugbot"]')).toBeNull();
+});
+
 test("a refresh under unsaved policy edits keeps the revision the fields were loaded from, so the save can be refused as stale", async () => {
   const view = render(policyForm(DEFAULT_REPO_POLICY, 1));
   await act(async () => fireEvent.input(maxRunning(), { target: { value: "9" } }));

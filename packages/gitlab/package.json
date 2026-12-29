@@ -1,0 +1,14 @@
+{
+  "name": "@factory/gitlab",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@factory/core": "workspace:*",
+    "@factory/github": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@factory/testing": "workspace:*"
+  }
+}

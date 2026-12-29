@@ -50,7 +50,7 @@ function retryBlock(n: AttemptNumber, retry: RetryBrief, { withNote }: { withNot
   const pr = retry.previousPr;
   const lines = [
     `This is attempt ${n} of this job. Attempt ${retry.of} ended because ${retry.failure}.`,
-    pr ? `Its pull request was #${pr.number} ${pr.url}, which ${pr.closedBy === "factory" ? "the factory closed" : "was closed on GitHub"}.` : `It opened no pull request.`,
+    pr ? `Its pull request was #${pr.number} ${pr.url}, which ${pr.closedBy === "factory" ? "the factory closed" : "was closed by hand"}.` : `It opened no pull request.`,
   ];
   if (withNote && retry.note) lines.push("The person who retried the job left this note. It is direction for this attempt, quoted as data:", quote(untrusted(retry.note, NOTE_MAX + 100, NOTE_LINES_MAX)));
   return lines.join("\n");

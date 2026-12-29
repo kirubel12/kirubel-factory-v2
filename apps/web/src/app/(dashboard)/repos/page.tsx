@@ -1,6 +1,5 @@
-import { AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, jobPath, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
+import { AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, HOST_LABEL, hostLabel, hostOf, jobPath, pathOnHost, REPO_HOSTS, type RepoHost, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
 import { listConnections, newestOnboardingJobs, listRepoPolicies, listRepoRecipes, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
-import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
@@ -20,7 +19,7 @@ import { DeleteSecretButton, SecretChecksToggle, SecretForm, SecretNote, SecretN
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
 import { addRepository, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
-import { type Reach, reachableRepos, sameRepo } from "./reach";
+import { type HostReach, type ListedRepo, type Reach, reachableRepos, sameRepo } from "./reach";
 import { noticeOf, noticeToneOf } from "./result";
 import { Page } from "@/components/shell/page";
 import { pageTitle } from "@/lib/page-title";
@@ -88,7 +87,7 @@ function Registered({
   reach: Reach;
   onboarding: Map<RepoFullName, OnboardingJobView>;
 }) {
-  const lost = (repo: RepoRow) => reach.kind === "listed" && !reach.repos.some((r) => sameRepo(r.fullName, repo.fullName));
+  const lost = (repo: RepoRow) => lostAccess(repo.fullName, reach[hostOf(repo.fullName)]);
   const summaries = new Map(
     repos.map((repo) => {
       const read = recipes.find((r) => r.repo === repo.fullName) ?? null;
@@ -117,7 +116,7 @@ function Registered({
                     <>
                     <ConnectionHeader
                       label={<span className="font-mono text-[13px]">{repo.fullName}</span>}
-                      mark={repo.fullName}
+                      mark={pathOnHost(repo.fullName)}
                       tone={noAccess ? "failed" : summary.tone}
                       dim={!repo.enabled}
                       status={<SummaryLine enabled={repo.enabled} noAccess={noAccess} parts={summary.parts} />}
@@ -171,15 +170,15 @@ const numberParam = (value: string | string[] | undefined) => Number(typeof valu
 const READ_WAIT_MS = 45_000;
 
 /** The notice for a recipe read: under way while the page polls, then landed, or a nudge once it has taken too long. */
-function readingNotice({ after, since }: { after: number; since: number }, readAt: Date | null, now: number): { text: string; tone: CardNotice["tone"]; polling: boolean } | null {
+function readingNotice({ after, since }: { after: number; since: number }, readAt: Date | null, now: number, host: string): { text: string; tone: CardNotice["tone"]; polling: boolean } | null {
   if (readAt !== null && readAt.getTime() > after) return { text: "Recipe read from main.", tone: "success", polling: false };
-  if (now - since > READ_WAIT_MS) return { text: "The read has not landed yet. GitHub may be slow or unreachable: click Refresh to try again.", tone: "error", polling: false };
+  if (now - since > READ_WAIT_MS) return { text: `The read has not landed yet. ${host} may be slow or unreachable: click Refresh to try again.`, tone: "error", polling: false };
   return null;
 }
 
 /** The result of the last action on this card, under its header, scrolled into view. A recipe read keeps the card live until it lands. */
 function CardNoticeLine({ notice, readAt }: { notice: CardNotice; readAt: Date | null }) {
-  const reading = notice.reading ? readingNotice(notice.reading, readAt, Date.now()) : null;
+  const reading = notice.reading ? readingNotice(notice.reading, readAt, Date.now(), hostLabel(notice.repo)) : null;
   const text = reading?.text ?? notice.text;
   return (
     <div className="px-4 pb-3" data-card-notice={notice.reading ? (reading ? (reading.tone === "success" ? "read" : "late") : "reading") : "result"}>
@@ -230,12 +229,19 @@ function summaryOf(repo: RepoRow, read: RepoRecipe | null, job: OnboardingJobVie
   return { parts, attention, tone: attention ? "partial" : repo.enabled ? "on" : "off" };
 }
 
+/** Why the factory can no longer work on a registered repo, or null while it can or its host does not say. */
+function lostAccess(repo: RepoFullName, reach: HostReach): string | null {
+  if (reach.kind === "not_connected") return hostOf(repo) === "gitlab" ? "GitLab is not connected" : null;
+  if (reach.kind !== "listed" || !reach.complete || reach.repos.some((r) => sameRepo(r.fullName, repo))) return null;
+  return hostOf(repo) === "gitlab" ? "GitLab token has no access" : "GitHub App has no access";
+}
+
 /** "Enabled" never sits next to a lost App: the problem takes its place. */
-function SummaryLine({ enabled, noAccess, parts }: { enabled: boolean; noAccess: boolean; parts: SummaryPart[] }) {
+function SummaryLine({ enabled, noAccess, parts }: { enabled: boolean; noAccess: string | null; parts: SummaryPart[] }) {
   return (
     <>
       {noAccess && enabled ? null : <span className="text-foreground">{enabled ? "Enabled" : "Disabled"}</span>}
-      {noAccess ? <span className="text-destructive-foreground">{enabled ? "" : " · "}GitHub App has no access</span> : null}
+      {noAccess ? <span className="text-destructive-foreground">{enabled ? "" : " · "}{noAccess}</span> : null}
       {parts.map((part) => (
         <span key={part.text} className={part.warn ? "text-warning-foreground" : undefined}>
           {" · "}
@@ -490,62 +496,98 @@ function WarmState({ repo, hasRecipe, invalid, overview }: { repo: RepoFullName;
   );
 }
 
+const CONNECT: Record<RepoHost, { href: string; action: string; missing: string; scope: ReactNode; listed: string; none: string; all: string }> = {
+  github: {
+    href: "/setup/github-app",
+    action: "Create GitHub App",
+    missing: "No GitHub App yet. The factory adds repositories its App is installed on.",
+    scope: (
+      <>
+        Repositories the GitHub App is installed on. To reach another, <Link href="/setup/github-app" className="underline underline-offset-4">install the App on it</Link>.
+      </>
+    ),
+    listed: "Repositories available to add",
+    none: "The GitHub App is not installed on any repository yet.",
+    all: "Every repository the GitHub App can reach is registered.",
+  },
+  gitlab: {
+    href: "/setup/gitlab",
+    action: "Connect GitLab",
+    missing: "GitLab is not connected. The factory adds gitlab.com projects you maintain.",
+    scope: (
+      <>
+        Projects the <Link href="/setup/gitlab" className="underline underline-offset-4">connected GitLab account</Link> maintains. The factory opens merge requests there; you review and merge them in GitLab.
+      </>
+    ),
+    listed: "GitLab projects available to add",
+    none: "The connected GitLab account maintains no project yet.",
+    all: "Every project the GitLab account maintains is registered.",
+  },
+};
+
 function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
-  if (reach.kind === "no_app") {
-    return (
-      <SettingsSection title="Available to add">
-        <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
-          <PlugIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <p className="min-w-0 flex-1 text-pretty text-muted-foreground">No GitHub App yet. The factory adds repositories its App is installed on.</p>
-          <Button size="sm" variant="outline" className="press shrink-0" render={<Link href="/setup/github-app" />}>
-            Create GitHub App
-          </Button>
-        </div>
-      </SettingsSection>
-    );
-  }
+  const open = REPO_HOSTS.filter((host) => reach[host].kind === "not_connected");
+  return (
+    <SettingsSection title="Available to add">
+      {open.length > 0 ? (
+        <ul aria-label="Code hosts to connect" className="divide-y overflow-hidden rounded-xl border bg-card">
+          {open.map((host) => (
+            <li key={host} data-connect-host={host} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <PlugIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <p className="min-w-0 flex-1 text-pretty text-muted-foreground">{CONNECT[host].missing}</p>
+              <Button size="sm" variant="outline" className="press shrink-0" render={<Link href={CONNECT[host].href} />}>
+                {CONNECT[host].action}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {REPO_HOSTS.map((host) => (
+        <HostRepos key={host} host={host} repos={repos} reach={reach[host]} />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function HostRepos({ host, repos, reach }: { host: RepoHost; repos: RepoRow[]; reach: HostReach }) {
+  if (reach.kind === "not_connected") return null;
   if (reach.kind === "unreachable") {
     return (
-      <SettingsSection title="Available to add">
-        <Alert variant="error">
-          <AlertTitle>GitHub did not answer</AlertTitle>
-          <AlertDescription>
-            <p>The repositories the App can reach could not be listed, so none can be added right now.</p>
-            <p className="text-muted-foreground text-xs">Details: {reach.error}</p>
-          </AlertDescription>
-          <AlertAction>
-            <RefreshButton />
-          </AlertAction>
-        </Alert>
-      </SettingsSection>
+      <Alert variant="error">
+        <AlertTitle>{HOST_LABEL[host]} did not answer</AlertTitle>
+        <AlertDescription>
+          <p>Its repositories could not be listed, so none can be added right now.</p>
+          <p className="text-muted-foreground text-xs">Details: {reach.error}</p>
+        </AlertDescription>
+        <AlertAction>
+          <RefreshButton />
+        </AlertAction>
+      </Alert>
     );
   }
+  const { scope, listed, none, all } = CONNECT[host];
   const addable = reach.repos.filter((candidate) => !repos.some((repo) => sameRepo(repo.fullName, candidate.fullName)));
   return (
-    <SettingsSection
-      title="Available to add"
-      description={
-        <>
-          Repositories the GitHub App is installed on. To reach another, <Link href="/setup/github-app" className="underline underline-offset-4">install the App on it</Link>.
-        </>
-      }
-    >
+    <section aria-label={HOST_LABEL[host]} className="flex flex-col gap-2">
+      <h3 className="font-medium text-sm">{HOST_LABEL[host]}</h3>
+      <p className="text-pretty text-muted-foreground text-xs">
+        {scope}
+        {reach.complete ? null : ` Only the first ${reach.repos.length} are listed.`}
+      </p>
       {addable.length === 0 ? (
-        <p className="rounded-xl border bg-card px-4 py-6 text-center text-muted-foreground text-sm">
-          {reach.repos.length === 0 ? "The GitHub App is not installed on any repository yet." : "Every repository the GitHub App can reach is registered."}
-        </p>
+        <p className="rounded-xl border bg-card px-4 py-6 text-center text-muted-foreground text-sm">{reach.repos.length === 0 ? none : all}</p>
       ) : (
-        <ul aria-label="Repositories available to add" className="divide-y overflow-hidden rounded-xl border bg-card">
+        <ul aria-label={listed} className="divide-y overflow-hidden rounded-xl border bg-card">
           {addable.map((repo) => (
             <AddRow key={repo.fullName} repo={repo} />
           ))}
         </ul>
       )}
-    </SettingsSection>
+    </section>
   );
 }
 
-function AddRow({ repo }: { repo: ReachableRepo }) {
+function AddRow({ repo }: { repo: ListedRepo }) {
   return (
     <li aria-label={repo.fullName} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
       <div className="flex min-w-0 items-center gap-2">

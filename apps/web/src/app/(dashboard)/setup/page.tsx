@@ -1,4 +1,5 @@
 import { nextSetupStep, type SetupStep, setupRemaining } from "@factory/core";
+import { gitLabConnectionInfo } from "@factory/db";
 import { CheckIcon } from "lucide-react";
 import Link from "next/link";
 import { SettingsSection } from "@/components/kit/settings";
@@ -7,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { requireCan } from "../../../principal";
+import { db } from "../../../services";
 import { setupSteps } from "../../../setup-steps";
 import { pageTitle } from "@/lib/page-title";
 
@@ -79,7 +81,7 @@ function StepList({ steps, next, numbered }: { steps: readonly SetupStep[]; next
 
 export default async function SetupPage() {
   await requireCan("change_settings");
-  const steps = await setupSteps();
+  const [steps, gitLab] = await Promise.all([setupSteps(), gitLabConnectionInfo(db().db)]);
   const remaining = setupRemaining(steps);
   const next = nextSetupStep(steps);
   const required = steps.filter((step) => !step.optional);
@@ -103,8 +105,15 @@ export default async function SetupPage() {
       </header>
       <SettingsSection title="Required">
         <StepList steps={required} next={next} numbered />
+        <p className="text-pretty text-muted-foreground text-xs" data-gitlab={gitLab ? "connected" : "none"}>
+          {gitLab ? "GitLab is connected, so the GitHub App is optional. " : "Is your code on gitlab.com? Connect GitLab, and the GitHub App becomes optional. "}
+          <Link href="/setup/gitlab" className="underline underline-offset-4">
+            {gitLab ? "Manage GitLab" : "Connect GitLab"}
+          </Link>
+          .
+        </p>
       </SettingsSection>
-      <SettingsSection title="Optional" description="Sources beyond GitHub. They never count toward the steps left.">
+      <SettingsSection title="Optional" description="They never count toward the steps left.">
         <StepList steps={optional} next={null} numbered={false} />
       </SettingsSection>
     </Page>

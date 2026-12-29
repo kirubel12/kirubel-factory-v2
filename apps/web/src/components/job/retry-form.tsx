@@ -1,6 +1,6 @@
 "use client";
 
-import { type JobActions, jobActions, NOTE_MAX } from "@factory/core";
+import { hostLabel, type JobActions, jobActions, NOTE_MAX } from "@factory/core";
 import { CircleXIcon, RotateCcwIcon, SquareIcon, TriangleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Who } from "@/components/activity/actor-names";
@@ -24,8 +24,9 @@ function failureLine(view: JobView): string {
 
 function retryPlan(view: JobView, next: number): string {
   const start = `starts attempt ${next} from main on a fresh branch.`;
-  if (view.pr) return `The factory closes PR #${view.pr.number} on GitHub as superseded, then ${start}`;
-  if (retryFactsOf(view).prDispatched) return `The attempt asked for a PR, so the factory first reads the branch's PR on GitHub and closes an open one as superseded. Then it ${start}`;
+  const host = hostLabel(view.repo ?? "");
+  if (view.pr) return `The factory closes PR #${view.pr.number} on ${host} as superseded, then ${start}`;
+  if (retryFactsOf(view).prDispatched) return `The attempt asked for a PR, so the factory first reads the branch's PR on ${host} and closes an open one as superseded. Then it ${start}`;
   return `The factory ${start}`;
 }
 
@@ -86,7 +87,7 @@ export function RetryFormView({ job, view, state, pending, offer, action, onSubm
         <p role="alert" className="flex gap-2 rounded-lg border border-warning/32 bg-warning/6 px-2.5 py-2 text-pretty">
           <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
           <span className="min-w-0 break-words">
-            <span className="font-medium">The last retry was refused.</span> {retryRefusedText(view.retryRefused)}
+            <span className="font-medium">The last retry was refused.</span> {retryRefusedText(view.retryRefused, view.repo)}
           </span>
         </p>
       ) : null}

@@ -57,7 +57,7 @@ const mint = async (): Promise<CloneCredential> => {
   const url = new URL(origin.cloneUrl);
   url.username = "";
   url.password = "";
-  return { cloneUrl: url.toString(), token: origin.token, revoke: async () => void revoked.push(origin.token) };
+  return { cloneUrl: url.toString(), username: "x-access-token", token: origin.token, revoke: async () => void revoked.push(origin.token) };
 };
 
 const deps = (access: () => Promise<RepoAccess>, over: Partial<TurnDeps> = {}) =>
@@ -124,7 +124,7 @@ test("a repo with no main branch is refused, not retried", async () => {
     const url = new URL(bare.cloneUrl);
     url.username = "";
     url.password = "";
-    const source = { mode: "clone", access: granted, mint: async () => ({ cloneUrl: url.toString(), token: bare.token, revoke: async () => {} }) };
+    const source = { mode: "clone", access: granted, mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: bare.token, revoke: async () => {} }) };
     await expect(prepareWorkspace(deps(granted, { source } as Partial<TurnDeps>), progress(`clone-${n++}`), sandboxId)).rejects.toBeInstanceOf(Refused);
   } finally {
     bare.dispose();

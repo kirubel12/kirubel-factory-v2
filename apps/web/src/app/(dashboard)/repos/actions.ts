@@ -7,8 +7,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCan } from "../../../principal";
 import { db, sealingKey, tasks } from "../../../services";
-import { reachableRepos, sameRepo } from "./reach";
-import { REPOS_PATH, resultPath, SECRET_REFUSALS, SECRET_RESULTS } from "./result";
+import { reachRepo } from "./reach";
+import { REPOS_PATH, type RepoResult, resultPath, SECRET_REFUSALS, SECRET_RESULTS } from "./result";
 
 /**
  * A save answers as form state, never by navigating, so the owner keeps their place on the page. A refused save names
@@ -19,13 +19,13 @@ export type DeleteSecretState = { kind: "idle" } | { kind: "deleted"; message: s
 /** `checks` is what the secret stands at after the request, so the switch shows the stored state, not the click. */
 export type SecretChecksState = { kind: "idle" } | { kind: "changed"; message: string; checks: boolean } | { kind: "error"; message: string };
 
-/** The form names a repo; only GitHub's live answer says the App reaches it. Returns GitHub's spelling of the name. */
+const NOT_REACHED = { not_connected: "no_app", unreachable: "unreachable", not_reachable: "not_reachable" } as const satisfies Record<string, RepoResult>;
+
+/** The form names a repo; only its host's live answer says the factory reaches it. Returns the host's spelling of the name. */
 async function reached(repo: RepoFullName): Promise<RepoFullName> {
-  const reach = await reachableRepos();
-  if (reach.kind !== "listed") redirect(resultPath(reach.kind, repo));
-  const found = reach.repos.find((candidate) => sameRepo(candidate.fullName, repo));
-  if (!found) redirect(resultPath("not_reachable", repo));
-  return found.fullName;
+  const reach = await reachRepo(repo);
+  if (reach.kind !== "reached") redirect(resultPath(NOT_REACHED[reach.kind], repo));
+  return reach.repo;
 }
 
 /** Starts the workflow task that reads the repo's recipe on main and records it; the dashboard records nothing itself. */

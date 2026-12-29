@@ -1,4 +1,5 @@
 import { type SetupStep, type SetupStepId, setupRemaining } from "@factory/core";
+import { gitLabConnectionInfo } from "@factory/db";
 import { ChevronRightIcon, ListChecksIcon } from "lucide-react";
 import Link from "next/link";
 import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
@@ -6,6 +7,7 @@ import { SettingsHeader, SettingsSection } from "@/components/kit/settings";
 import { settingsSection } from "@/components/settings/sections";
 import { Button } from "@/components/ui/button";
 import { requireCan } from "../../../../principal";
+import { db } from "../../../../services";
 import { setupSteps } from "../../../../setup-steps";
 import { pageTitle } from "@/lib/page-title";
 
@@ -15,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 const INTEGRATIONS: readonly { id: string; label: string; summary: string; href: string; steps: readonly SetupStepId[] }[] = [
   { id: "github-app", label: "GitHub App", summary: "Reads repositories, pushes branches and opens PRs.", href: "/setup/github-app", steps: ["github_app", "install_app"] },
+  { id: "gitlab", label: "GitLab", summary: "Pushes branches and opens merge requests on gitlab.com.", href: "/setup/gitlab", steps: [] },
   { id: "linear", label: "Linear", summary: "The factory label on an unstarted issue files a job.", href: "/setup/linear", steps: ["linear"] },
   { id: "slack", label: "Slack", summary: "File jobs and answer questions from Slack.", href: "/setup/slack", steps: ["slack"] },
 ];
@@ -40,7 +43,7 @@ function progressOf(steps: readonly SetupStep[], ids: readonly SetupStepId[]): {
 
 export default async function IntegrationsPage() {
   await requireCan("change_settings");
-  const steps = await setupSteps();
+  const [steps, gitLab] = await Promise.all([setupSteps(), gitLabConnectionInfo(db().db)]);
   const remaining = setupRemaining(steps);
   const { label, description } = settingsSection("/settings/integrations");
   return (
@@ -49,7 +52,7 @@ export default async function IntegrationsPage() {
       <SettingsSection title="Connections" description="Each one opens its own setup page.">
         <ul aria-label="Integrations" className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs/5">
           {INTEGRATIONS.map((integration) => {
-            const { status, open } = progressOf(steps, integration.steps);
+            const { status, open } = integration.id === "gitlab" ? { status: gitLab ? ("connected" as const) : ("none" as const), open: null } : progressOf(steps, integration.steps);
             return (
               <li key={integration.id} data-integration={integration.id} data-state={status}>
                 <ConnectionHeader

@@ -7,6 +7,7 @@ export * from "./local-sandbox";
 export * from "./fake-acp";
 export * from "./github";
 export * from "./git-http";
+export * from "./gitlab";
 export * from "./claims";
 export * from "./identity-provider";
 export * from "./linear";

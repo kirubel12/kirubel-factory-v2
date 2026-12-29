@@ -66,6 +66,7 @@ No Key Value instance or Redis client is part of the stack.
 | Choice | Use |
 |---|---|
 | **GitHub App** over the REST API | `packages/github` calls `api.github.com` with `fetch`. It signs the App JWT and verifies webhook HMACs with `node:crypto`. No Octokit package is installed. Installation tokens, PRs, merges, reverts, comments, webhooks and the App manifest flow live there. The App's credentials are stored in the `github_app` table |
+| **GitLab REST API and git over HTTPS** | `packages/gitlab` calls `gitlab.com` with `fetch` and a personal access token. It writes git objects and packs with `node:crypto` and `node:zlib`, and no client package is installed |
 
 Planned, not installed: Linear and Slack sources. Neither has a package or a dependency yet.
 

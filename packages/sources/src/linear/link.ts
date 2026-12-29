@@ -58,7 +58,7 @@ function noteBody(note: CommentNote, jobUrl: string | null): string {
     case "stopped":
       return [`**Kirubel Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Remove the `factory` label and add it again to start a new attempt."].join("\n\n");
     case "pr":
-      return `**Kirubel Factory** opened a pull request for this issue: ${note.url}. Review and merge it on GitHub.`;
+      return `**Kirubel Factory** opened a pull request for this issue: ${note.url}. Review and merge it there.`;
     case "merged":
       return `**Kirubel Factory** merged ${note.url} for this issue.`;
   }

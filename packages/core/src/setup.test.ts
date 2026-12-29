@@ -1,12 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { baseSnapshotPhase, nextSetupStep, type SetupFacts, setupChecklist, setupRemaining } from "./setup";
 
-const FRESH: SetupFacts = { passkey: false, keyBackedUp: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linear: "none", slack: "none" };
-const FINISHED: SetupFacts = { passkey: true, keyBackedUp: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linear: "connected", slack: "connected" };
+const FRESH: SetupFacts = { passkey: false, keyBackedUp: false, gitHubApp: false, gitLab: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linear: "none", slack: "none" };
+const FINISHED: SetupFacts = { passkey: true, keyBackedUp: true, gitHubApp: true, gitLab: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linear: "connected", slack: "connected" };
 
 const stateOf = (facts: SetupFacts) => Object.fromEntries(setupChecklist(facts).map((step) => [step.id, step.state]));
 
 describe("setupChecklist", () => {
+  test("the GitHub App steps are required until GitLab is connected, and a finished one is never moved", () => {
+    const optionalOf = (facts: SetupFacts) => setupChecklist(facts).flatMap((step) => (step.optional ? [step.id] : []));
+    expect(optionalOf(FRESH)).toEqual(["linear", "slack"]);
+    expect(optionalOf({ ...FRESH, gitLab: true })).toEqual(["github_app", "install_app", "linear", "slack"]);
+    expect(optionalOf({ ...FRESH, gitLab: true, gitHubApp: true })).toEqual(["install_app", "linear", "slack"]);
+    expect(setupRemaining(setupChecklist({ ...FINISHED, gitHubApp: false, webhookSecret: false }))).toBe(0);
+  });
+
   test("lists the steps in deploy order, each linking to the page that does it", () => {
     expect(setupChecklist(FRESH).map(({ id, href }) => [id, href])).toEqual([
       ["sign_in", undefined],

@@ -1,4 +1,4 @@
-import { BRIEF_SCHEMA_WAIT_MS, HARNESSES, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, type ProviderId, retentionPolicy, type RepoFullName, schemaWaitMs, type TaskStarter, type TurnId } from "@factory/core";
+import { BRIEF_SCHEMA_WAIT_MS, HARNESSES, hostOf, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, type ProviderId, retentionPolicy, type RepoFullName, type RepoHost, schemaWaitMs, type TaskStarter, type TurnId } from "@factory/core";
 import {
   awaitSchema,
   connectionMethod,
@@ -6,6 +6,7 @@ import {
   type Database,
   type Db,
   gitHubAppCredentials,
+  gitLabToken,
   harnessOfTurn,
   llmTurnToken,
   loadSettings,
@@ -18,6 +19,7 @@ import {
 import { authSecretValues, driverHost, type DriverHostOptions, fingerprintOf, type HandedSecret } from "@factory/driver/host";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AppCredentials, cloneAccess, gitHubApp, GitHubError, gitHubFetch, prReader, type PrReader, pullRequests, RATE_LIMIT_RETRY, type RetryPolicy, type Secret } from "@factory/github";
+import { checkProjectAccess, type GitLabClient, gitLabClient, gitLabCloneAccess, GitLabError, gitLabFetch, gitLabReader, mergeRequests } from "@factory/gitlab";
 import { linearEndpoint } from "@factory/sources/link";
 import { linearConnection, sourceLinks } from "./sources/links";
 import { baseProvision, type NetworkPolicy, renderSandboxApi, renderTasks, resolveSandboxGroupId, resolveWorkspaceId, SandboxClient, webServiceUrl, workflowSlug } from "@factory/sandbox";
@@ -41,6 +43,7 @@ import type { SpikeLensDeps } from "./ops/spike-lens";
 import { type CrashHook, noCrash } from "./turn/crash";
 import { runTurn } from "./turn/run-turn";
 import { Refused } from "./failure";
+import { type HostReader, onceByHost } from "./host-reader";
 import { authOf } from "./turn/connection";
 import { type CloneCredential, type ConnectionStore, type RepoAccess, TURN_TIMINGS, type TurnDeps, type WorkspaceSource } from "./turn/deps";
 
@@ -68,7 +71,8 @@ function credentialSecrets(name: string, values: readonly HandedSecret[]): Secre
 export async function jobPrSecrets(db: Db, keys: SealingKeys, turn: TurnId, handed: readonly HandedSecret[]): Promise<Secret[]> {
   const harness = await harnessOfTurn(db, turn);
   const opened = await unsealConnection(db, keys, harness);
-  return prSecrets(keys, turn, { provider: harness, values: [...handed, ...(opened ? authSecretValues(authOf(opened.secret)) : [])] });
+  const gitLab = await gitLabToken(db, keys);
+  return [...prSecrets(keys, turn, { provider: harness, values: [...handed, ...(opened ? authSecretValues(authOf(opened.secret)) : [])] }), ...(gitLab ? [{ name: "the GitLab token", value: gitLab }] : [])];
 }
 
 export const connectionStore = (db: Db, keys: SealingKeys): ConnectionStore => ({
@@ -98,13 +102,48 @@ async function openCurrentDatabase(url: string, poolSize: number, waitMs: number
   }
 }
 
+type CloneHost = Omit<Extract<WorkspaceSource, { mode: "clone" }>, "mode">;
+
 export function cloneSource(db: Db, env: Env): WorkspaceSource {
+  const hosts: Record<RepoHost, CloneHost> = { github: gitHubClones(db, env), gitlab: gitLabClones(db, env) };
+  return { mode: "clone", access: (repo) => hosts[hostOf(repo)].access(repo), mint: (repo) => hosts[hostOf(repo)].mint(repo) };
+}
+
+async function gitLabOf(db: Db, env: Env): Promise<GitLabClient | null> {
+  const token = await gitLabToken(db, sealingKeysFrom(env));
+  return token ? gitLabClient(token, { fetch: gitLabFetch(env) }) : null;
+}
+
+function gitLabClones(db: Db, env: Env): CloneHost {
+  return {
+    async access(repo) {
+      const client = await gitLabOf(db, env);
+      if (!client) return { kind: "blocked", outcome: "failed_no_gitlab" };
+      try {
+        await checkProjectAccess(client, repo);
+        return { kind: "granted" };
+      } catch (error) {
+        if (error instanceof GitLabError && error.noAccess) return { kind: "blocked", outcome: "failed_gitlab_no_access" };
+        throw error;
+      }
+    },
+    async mint(repo) {
+      const client = await gitLabOf(db, env);
+      if (!client) throw new Refused("GitLab was disconnected before the clone");
+      return gitLabCloneAccess(client, repo, new Date());
+    },
+  };
+}
+
+/** The user name GitHub takes with an installation token. */
+const GITHUB_TOKEN_USER = "x-access-token";
+
+function gitHubClones(db: Db, env: Env): CloneHost {
   const app = async () => {
     const credentials = await gitHubAppCredentials(db, sealingKeysFrom(env));
     return credentials ? gitHubApp(credentials) : null;
   };
   return {
-    mode: "clone",
     async access(repo: RepoFullName): Promise<RepoAccess> {
       const github = await app();
       if (!github) return { kind: "blocked", outcome: "failed_no_github_app" };
@@ -120,7 +159,7 @@ export function cloneSource(db: Db, env: Env): WorkspaceSource {
       const github = await app();
       if (!github) throw new Refused("the GitHub App was removed before the clone");
       const { cloneUrl, token } = await cloneAccess(github, repo);
-      return { cloneUrl, token, revoke: () => github.revoke(token) };
+      return { cloneUrl, username: GITHUB_TOKEN_USER, token, revoke: () => github.revoke(token) };
     },
   };
 }
@@ -128,6 +167,13 @@ export function cloneSource(db: Db, env: Env): WorkspaceSource {
 /** The reactor passes REACTOR_READ_RETRY: it waits out no rate limit in the run, since its outage path retries in a minute. */
 export const REACTOR_READ_RETRY: RetryPolicy = { ...RATE_LIMIT_RETRY, attempts: 1 };
 
+export async function hostReaderOf(db: Db, env: Env, host: RepoHost, retry: RetryPolicy = RATE_LIMIT_RETRY): Promise<PrReader | null> {
+  if (host === "github") return readerOf(db, env, retry);
+  const token = await gitLabToken(db, sealingKeysFrom(env));
+  return token ? gitLabReader(token, gitLabFetch(env), retry) : null;
+}
+
+/** The GitHub reader. */
 export async function readerOf(db: Db, env: Env, retry: RetryPolicy = RATE_LIMIT_RETRY) {
   const credentials = await gitHubAppCredentials(db, sealingKeysFrom(env));
   return credentials ? prReader(credentials, gitHubFetch(env), retry) : null;
@@ -180,6 +226,17 @@ export async function withTurnDeps<T>(options: RunOptions, run: (deps: TurnDeps)
   }
 }
 
+export const pullRequestsOf = (db: Db, env: Env): PrDeps["pullRequests"] => async (turn, handed, host) => {
+  const keys = sealingKeysFrom(env);
+  const secrets = () => jobPrSecrets(db, keys, turn, handed);
+  if (host === "gitlab") {
+    const client = await gitLabOf(db, env);
+    return client ? mergeRequests(client, { secrets: await secrets() }) : null;
+  }
+  const credentials = await gitHubAppCredentials(db, keys);
+  return credentials ? pullRequests(gitHubApp(credentials), fetch, { secrets: await secrets() }) : null;
+};
+
 export async function withPrDeps<T>(run: (deps: PrDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY");
   const apiKey = env.RENDER_API_KEY as string;
@@ -190,12 +247,8 @@ export async function withPrDeps<T>(run: (deps: PrDeps) => Promise<T>, env: Env 
       tasks: renderTasks(apiKey, await workflowSlug(apiKey, env)),
       sandboxes: new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID))),
       driver: {},
-      async pullRequests(turn, handed) {
-        const keys = sealingKeysFrom(env);
-        const credentials = await gitHubAppCredentials(database.db, keys);
-        return credentials ? pullRequests(gitHubApp(credentials), fetch, { secrets: await jobPrSecrets(database.db, keys, turn, handed) }) : null;
-      },
-      prReader: () => readerOf(database.db, env),
+      pullRequests: pullRequestsOf(database.db, env),
+      prReader: (host) => hostReaderOf(database.db, env, host),
       crash: () => {},
       log: (msg, fields = {}) => console.error(JSON.stringify({ level: "info", component: "pr", msg, ...fields })),
     });
@@ -214,15 +267,14 @@ export interface SandboxWiring {
 export interface JobWiring extends SandboxWiring {
   /** advanceJob follows a stopped turn itself (its runTurn run was cancelled), so it carries what runTurn's loop needs. */
   turnDeps: () => Promise<TurnDeps>;
-  prReader: () => Promise<PrReader | null>;
+  prReader: HostReader;
   /** Absent in local dev, where only `FACTORY_PUBLIC_URL` names the dashboard. */
   publicUrl?: () => Promise<string | null>;
 }
 
 export async function jobDepsOf(wiring: JobWiring, runId: string, crash: JobCrashHook, env: Env): Promise<JobDeps> {
   const host = (sandboxId: Parameters<typeof driverHost>[1]) => driverHost(wiring.sandboxes, sandboxId, wiring.driver);
-  let reader: Promise<PrReader | null> | undefined;
-  const prReader = () => (reader ??= wiring.prReader());
+  const prReader = onceByHost(wiring.prReader);
   return {
     db: wiring.db,
     runId,
@@ -237,7 +289,7 @@ export async function jobDepsOf(wiring: JobWiring, runId: string, crash: JobCras
       await runTurn(await wiring.turnDeps(), turn, { runId: `advanceJob:${turn}`, last: false });
     },
     prReader,
-    links: sourceLinks(wiring.db, { github: prReader, linear: () => linearConnection(wiring.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) }),
+    links: sourceLinks(wiring.db, { github: () => prReader("github"), linear: () => linearConnection(wiring.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) }),
     publicUrl: wiring.publicUrl ?? (async () => env.FACTORY_PUBLIC_URL ?? null),
     crash,
     clock: () => new Date(),
@@ -272,7 +324,7 @@ export async function withJobDeps<T>(runId: string, crash: JobCrashHook, run: (d
       tasks,
       sandboxes,
       turnDeps: async () => turnDepsOf(database.db, sandboxes, tasks, await webServiceUrl(apiKey, env), { crash: noCrash }, env),
-      prReader: () => readerOf(database.db, env, REACTOR_READ_RETRY),
+      prReader: (host) => hostReaderOf(database.db, env, host, REACTOR_READ_RETRY),
       publicUrl: () => (publicUrl ??= webServiceUrl(apiKey, env).catch(() => null)),
     };
     return await run(await jobDepsOf(wiring, runId, crash, env));
@@ -357,7 +409,7 @@ export async function withSyncRepoDeps<T>(run: (deps: SyncRepoDeps) => Promise<T
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
   const database = await openCurrentDatabase(env.DATABASE_URL as string, 1, schemaWaitMs("syncRepo"));
   try {
-    return await run({ db: database.db, prReader: () => readerOf(database.db, env), clock: () => new Date(), tasks: renderTasks(apiKey, await workflowSlug(apiKey, env)), baseTarget: baseTargetOf(sandboxes, env) });
+    return await run({ db: database.db, prReader: (host) => hostReaderOf(database.db, env, host), clock: () => new Date(), tasks: renderTasks(apiKey, await workflowSlug(apiKey, env)), baseTarget: baseTargetOf(sandboxes, env) });
   } finally {
     await database.end();
   }

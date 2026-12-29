@@ -1,4 +1,4 @@
-import { type ProvisionHash, recipeEgress, RepoFullName, requiredEnv, type SandboxGroupId, type SandboxId, type SnapshotId, snapshotBuildState, type TaskStarter, warmBuildKey } from "@factory/core";
+import { type ProvisionHash, recipeEgress, repoEgress, RepoFullName, requiredEnv, type SandboxGroupId, type SandboxId, type SnapshotId, snapshotBuildState, type TaskStarter, warmBuildKey } from "@factory/core";
 import {
   abandonStaleWarmSnapshotBuild,
   claimWarmSnapshotBuild,
@@ -133,7 +133,7 @@ async function buildClaimed(deps: WarmBuildDeps, lease: WarmBuildLease, target: 
       if (made.kind === "no_snapshot") throw new NoReadyBase();
       return made.sandbox;
     },
-    egress: withHosts(BUILDER_EGRESS, recipeEgress(target.recipe)),
+    egress: withHosts(BUILDER_EGRESS, [...repoEgress(target.repo), ...recipeEgress(target.recipe)]),
     snapshotName: `factory-warm-${plan.warmKey.slice(0, 12)}`,
     heartbeatLabel: `warm_snapshot.heartbeat repo=${target.repo} key=${plan.warmKey}`,
     prepare: (sandboxId, signal) => prepareWarm(deps, sandboxId, target, signal),
