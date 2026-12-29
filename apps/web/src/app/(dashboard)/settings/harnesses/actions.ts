@@ -1,7 +1,7 @@
 "use server";
 
-import { actorOf, checkApiKey, checkSetupToken, connectLoginKey, HARNESSES, isLoginProviderId, isProviderId } from "@factory/core";
-import { cancelLogin, deleteConnection, endLogin, openLogin, saveConnection } from "@factory/db";
+import { actorOf, checkApiKey, checkLoginCode, checkSetupToken, connectLoginKey, HARNESSES, isLoginProviderId, isProviderId } from "@factory/core";
+import { cancelLogin, deleteConnection, endLogin, openLogin, pasteLoginCode, saveConnection } from "@factory/db";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { redirect } from "next/navigation";
@@ -49,6 +49,16 @@ export async function startLogin(form: FormData): Promise<void> {
     console.error(JSON.stringify({ level: "warn", component: "web", msg: "connectLogin did not start", provider, error: String(error) }));
     await endLogin(db().db, login.id, "failed", "Render could not start the sign-in sandbox. Try again.");
   }
+  redirect(CONNECT_PATH);
+}
+
+export async function submitLoginCode(_previous: KeyFormState, form: FormData): Promise<KeyFormState> {
+  await requireCan("change_settings");
+  const login = z.uuid().safeParse(form.get("login"));
+  if (!login.success) return { error: "Unknown sign-in." };
+  const code = checkLoginCode(String(form.get("code") ?? ""));
+  if (code.kind === "refused") return { error: code.reason };
+  if (!(await pasteLoginCode(db().db, sealingKey(), login.data, code.code))) return { error: "This sign-in is no longer waiting for a code. Start it again." };
   redirect(CONNECT_PATH);
 }
 

@@ -64,7 +64,7 @@ async function readLoginFile(deps: TurnDeps, sandboxId: SandboxId, provider: Log
   return LoginText.parse(read.stdout);
 }
 
-/** Codex, Cursor and Grok refresh their login files during a turn (contract §5). */
+/** Codex, Cursor, Grok and Antigravity refresh their login files during a turn (contract §5). */
 export async function writeBackLogin(deps: TurnDeps, p: TurnProgress): Promise<void> {
   const { harness } = p.job;
   if (!isLoginProviderId(harness) || p.sandbox.state !== "attached") return;

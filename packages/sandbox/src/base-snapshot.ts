@@ -39,6 +39,7 @@ export const ToolVersions = z.strictObject({
   codexAcp: z.string().min(1),
   cursorAgent: z.string().min(1),
   grok: z.string().min(1),
+  antigravity: z.string().min(1),
   chromeHeadlessShell: z.string().min(1),
   agentBrowser: z.string().min(1),
   pstack: z.string().min(1),

@@ -1,5 +1,5 @@
 import { ActorId, HARNESSES, isOpenLoginState, lastLineOf, LOGIN_SPECS, type Login, type LoginEvent, loginSandboxName, LOGIN_PROVIDER_IDS, type LoginProviderId, type ProvisionHash, type SandboxGroupId, type SandboxId, stepLogin, SWEEP } from "@factory/core";
-import { approveLogin, type Db, endLogin, getLogin, markLoginWaiting, recordLoginSandbox, type SealingKeys } from "@factory/db";
+import { approveLogin, type Db, endLogin, getLogin, markLoginWaiting, recordLoginSandbox, type SealingKeys, unsealLoginCode } from "@factory/db";
 import type { SandboxClient } from "@factory/sandbox";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
@@ -11,7 +11,7 @@ export type ConnectLoginInput = z.infer<typeof ConnectLoginInput>;
 export interface LoginDeps {
   db: Db;
   keys: SealingKeys;
-  sandboxes: Pick<SandboxClient, "create" | "getSnapshot" | "waitUntilRunning" | "execStream" | "exec" | "readFile" | "terminate" | "get">;
+  sandboxes: Pick<SandboxClient, "create" | "getSnapshot" | "waitUntilRunning" | "execStream" | "exec" | "readFile" | "writeFile" | "terminate" | "get">;
   groupId: SandboxGroupId;
   provisionHash: ProvisionHash;
   clock: () => Date;
@@ -80,6 +80,7 @@ async function holdLogin(deps: LoginDeps, { login: id, provider, actor }: Connec
     );
 
   let login: Login = { state: "starting", startedAt: deps.clock() };
+  let codeDelivered = false;
   for (;;) {
     const done = await Promise.race([exited, sleep(deps.pollMs).then(() => null)]);
     const prompted: Login = stepLogin(provider, login, { kind: "output", text: head, at: deps.clock() });
@@ -91,6 +92,7 @@ async function holdLogin(deps: LoginDeps, { login: id, provider, actor }: Connec
     if (login.state === "starting") login = prompted;
     if (done && (login.state === "starting" || login.state === "waiting")) return finish(deps, { id, provider, actor, sandboxId }, login, done, output);
     const row = await getLogin(deps.db, id);
+    if (login.state === "waiting" && row?.codePasted && !codeDelivered) codeDelivered = await deliverCode(deps, id, provider, sandboxId);
     login = stepLogin(provider, login, row?.state === "cancelled" ? { kind: "cancelled" } : { kind: "tick", at: deps.clock() });
     if (login.state !== "starting" && login.state !== "waiting") {
       stop.abort();
@@ -98,6 +100,16 @@ async function holdLogin(deps: LoginDeps, { login: id, provider, actor }: Connec
       return login;
     }
   }
+}
+
+/** The trailing newline marks the file whole: the sandbox side waits for it before it hands the code to the CLI. */
+async function deliverCode(deps: LoginDeps, id: string, provider: LoginProviderId, sandboxId: SandboxId): Promise<boolean> {
+  const { codeFile } = LOGIN_SPECS[provider];
+  const code = codeFile ? await unsealLoginCode(deps.db, deps.keys, id) : null;
+  if (!codeFile || !code) return false;
+  await deps.sandboxes.writeFile(sandboxId, codeFile, `${code}\n`);
+  deps.log("sign-in code delivered", { login: id, provider });
+  return true;
 }
 
 type At = { id: string; provider: LoginProviderId; actor: ActorId; sandboxId: SandboxId };

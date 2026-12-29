@@ -1,6 +1,6 @@
 import { HARNESS_IDS, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { AUTH_KINDS, DRIVER_PROTOCOL, type TurnInput } from "../protocol";
 import { HARNESS_PROFILES } from "./harness";
@@ -85,7 +85,7 @@ describe("writeCredentials", () => {
 
   test("a file credential is written 0600 in a 0700 dir at the profile's path, and rewriting it is idempotent", () => {
     const root = mkdtempSync(`${tmpdir()}/creds-`);
-    for (const [harness, path] of [["codex", "codex/auth.json"], ["cursor", "cursor/cursor/auth.json"], ["grok", "grok/auth.json"]] as const) {
+    for (const [harness, path] of [["codex", "codex/auth.json"], ["cursor", "cursor/cursor/auth.json"], ["grok", "grok/auth.json"], ["antigravity", "antigravity/antigravity-cli/antigravity-oauth-token-unified"]] as const) {
       const input: TurnInput = { ...base, harness, auth: { kind: "file", text: LOGIN } };
       writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], input, null);
       writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], input, null);
@@ -93,6 +93,19 @@ describe("writeCredentials", () => {
       expect(mode(`${root}/${path}`)).toBe(0o600);
       expect(mode(`${root}/${harness}`)).toBe(0o700);
     }
+  });
+
+  test("an Antigravity turn replaces its login and keeps the sessions agy stores beside it, while Codex's dir is emptied", () => {
+    const root = mkdtempSync(`${tmpdir()}/creds-`);
+    for (const harness of ["antigravity", "codex"] as const) {
+      const input: TurnInput = { ...base, harness, auth: { kind: "file", text: LOGIN } };
+      writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], input, null);
+      mkdirSync(`${root}/${harness}/conversations`);
+      writeCredentials(`${root}/${harness}`, HARNESS_PROFILES[harness], { ...input, auth: { kind: "file", text: "{}" } }, null);
+    }
+    expect(readFileSync(`${root}/antigravity/antigravity-cli/antigravity-oauth-token-unified`, "utf8")).toBe("{}");
+    expect(existsSync(`${root}/antigravity/conversations`)).toBe(true);
+    expect(existsSync(`${root}/codex/conversations`)).toBe(false);
   });
 
   test("an api_key turn gets its empty 0700 creds dir, which codex-acp needs as CODEX_HOME, and no file", () => {

@@ -1,5 +1,5 @@
 import { actorOf, BaseSnapshotBuildId, LOGIN_SPECS, LOGIN_TIMINGS, type LoginProviderId, SandboxGroupId, SandboxId, SnapshotId } from "@factory/core";
-import { cancelLogin, createDatabase, type Database, getBaseSnapshotBuild, getLogin, listConnections, openLogin, readyBaseSnapshot, schema, sealingKeysFrom, unsealConnection } from "@factory/db";
+import { cancelLogin, createDatabase, type Database, getBaseSnapshotBuild, getLogin, listConnections, openLogin, pasteLoginCode, readyBaseSnapshot, schema, sealingKeysFrom, unsealConnection } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { baseProvision, type CreateSandbox, type ExecStreamOptions, type SandboxInfo } from "@factory/sandbox";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
@@ -53,6 +53,9 @@ function fakeSandboxes(opts: { stderr?: string; files?: Record<string, string>; 
       const text = files[path];
       if (text === undefined) throw new Error(`${path}: no such file`);
       return new TextEncoder().encode(text);
+    },
+    async writeFile(_id, path, data) {
+      files[path] = String(data);
     },
     async terminate(id) {
       terminated.push(id);
@@ -114,6 +117,24 @@ describeDb("connectLogin", () => {
   };
 
   const waiting = (id: string) => until(async () => (await getLogin(database.db, id))?.state === "waiting");
+
+  test("an Antigravity sign-in hands the pasted code to the waiting CLI, then saves the login it wrote", async () => {
+    const url = "https://accounts.google.com/o/oauth2/auth?state=x";
+    const fake = fakeSandboxes({ stderr: `Open this URL in a browser to sign in with Google:\n\n  ${url}\n\nPaste the authorization code (or full callback URL) and press Enter:\n` });
+    const { codeFile, loginFile } = LOGIN_SPECS.antigravity;
+    const { id, run } = await start(fake, "antigravity");
+    await waiting(id);
+    expect(await getLogin(database.db, id)).toMatchObject({ url, userCode: null, codePasted: false });
+    expect(fake.files[codeFile!]).toBeUndefined();
+
+    expect(await pasteLoginCode(database.db, keys, id, "4/0AbCd")).toBe(true);
+    await until(async () => fake.files[codeFile!] !== undefined);
+    expect(fake.files[codeFile!]).toBe("4/0AbCd\n");
+    fake.files[loginFile] = AUTH_FILE;
+    fake.exit(0);
+    expect(await run).toBe("approved");
+    expect((await unsealConnection(database.db, keys, "antigravity"))?.secret).toEqual({ method: "subscription", authFile: AUTH_FILE });
+  });
 
   test("the sandbox is terminated on approve, fail, cancel and a thrown error", async () => {
     const approve = fakeSandboxes({ files: { [LOGIN_SPECS.grok.loginFile]: AUTH_FILE } });

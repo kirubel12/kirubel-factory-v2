@@ -458,7 +458,7 @@ export const connections = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     updatedBy: text("updated_by").$type<ActorId>().notNull(),
   },
-  (t) => [check("connections_provider", sql`${t.provider} in ('claude', 'codex', 'cursor', 'grok')`), check("connections_method", sql`${t.method} in ('api_key', 'subscription')`)],
+  (t) => [check("connections_provider", sql`${t.provider} in ('claude', 'codex', 'cursor', 'grok', 'antigravity')`), check("connections_method", sql`${t.method} in ('api_key', 'subscription')`)],
 );
 
 const CONNECTED_SOURCE_LIST = sql.raw(CONNECTED_SOURCES.map((source) => `'${source}'`).join(", "));
@@ -536,6 +536,7 @@ export const connectionLogins = pgTable(
     state: text("state").$type<LoginState>().notNull(),
     url: text("url"),
     userCode: text("user_code"),
+    pastedCode: text("pasted_code"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     error: text("error"),
     sandboxId: text("sandbox_id"),

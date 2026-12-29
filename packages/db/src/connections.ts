@@ -5,6 +5,7 @@ import type { Db, Queryable } from "./pool";
 import { connectionLogins, connections } from "./schema";
 import { needsReseal, type SealingKeys, seal, unseal } from "./sealed";
 
+const pastedCodePurpose = (loginId: string) => `connection_logins.pasted_code:${loginId}`;
 const providerBoundPurpose = (provider: ProviderId) => `connections.secret:${provider}`;
 
 export type ConnectionCredential =
@@ -106,6 +107,7 @@ export interface LoginRow {
   state: LoginState;
   url: string | null;
   userCode: string | null;
+  codePasted: boolean;
   expiresAt: Date | null;
   error: string | null;
   sandboxId: string | null;
@@ -119,6 +121,7 @@ const loginColumns = {
   state: connectionLogins.state,
   url: connectionLogins.url,
   userCode: connectionLogins.userCode,
+  codePasted: sql<boolean>`${connectionLogins.pastedCode} is not null`,
   expiresAt: connectionLogins.expiresAt,
   error: connectionLogins.error,
   sandboxId: connectionLogins.sandboxId,
@@ -136,11 +139,11 @@ export async function openLogin(db: Db, provider: LoginProviderId, id: string, n
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`connection_logins:${provider}`}))`);
     await tx
       .update(connectionLogins)
-      .set({ state: "expired", error: EXPIRED_LOGIN, updatedAt: now })
+      .set({ state: "expired", error: EXPIRED_LOGIN, pastedCode: null, updatedAt: now })
       .where(and(eq(connectionLogins.provider, provider), isOpen, lte(connectionLogins.expiresAt, new Date(now.getTime() - LOGIN_TIMINGS.exitGraceMs))));
     await tx
       .update(connectionLogins)
-      .set({ state: "failed", error: STALE_LOGIN, updatedAt: now })
+      .set({ state: "failed", error: STALE_LOGIN, pastedCode: null, updatedAt: now })
       .where(and(eq(connectionLogins.provider, provider), isOpen, isNull(connectionLogins.expiresAt), lte(connectionLogins.createdAt, new Date(now.getTime() - LOGIN_TIMINGS.startingMs))));
     const [open] = await tx.select(loginColumns).from(connectionLogins).where(and(eq(connectionLogins.provider, provider), isOpen)).orderBy(desc(connectionLogins.createdAt)).limit(1);
     if (open) return { login: open, created: false };
@@ -174,7 +177,22 @@ export const recordLoginSandbox = (db: Queryable, id: string, sandboxId: string)
 export const markLoginWaiting = (db: Queryable, id: string, prompt: { url: string; userCode: string | null; expiresAt: Date }) =>
   updateOpen(db, id, { state: "waiting", url: prompt.url, userCode: prompt.userCode, expiresAt: prompt.expiresAt }, ["starting"]);
 
-export const endLogin = (db: Queryable, id: string, state: "failed" | "expired" | "cancelled", error: string | null = null) => updateOpen(db, id, { state, error });
+/** A login takes one code: the CLI reads its answer once, so a wrong code ends the sign-in instead of being replaced. */
+export async function pasteLoginCode(db: Queryable, keys: SealingKeys, id: string, code: string): Promise<boolean> {
+  const pasted = await db
+    .update(connectionLogins)
+    .set({ pastedCode: seal(keys, pastedCodePurpose(id), code), updatedAt: new Date() })
+    .where(and(eq(connectionLogins.id, id), eq(connectionLogins.state, "waiting"), isNull(connectionLogins.pastedCode)))
+    .returning({ id: connectionLogins.id });
+  return pasted.length === 1;
+}
+
+export async function unsealLoginCode(db: Queryable, keys: SealingKeys, id: string): Promise<string | null> {
+  const [row] = await db.select({ pastedCode: connectionLogins.pastedCode }).from(connectionLogins).where(eq(connectionLogins.id, id));
+  return row?.pastedCode ? unseal(keys, pastedCodePurpose(id), row.pastedCode) : null;
+}
+
+export const endLogin = (db: Queryable, id: string, state: "failed" | "expired" | "cancelled", error: string | null = null) => updateOpen(db, id, { state, error, pastedCode: null });
 
 export const cancelLogin = (db: Queryable, id: string) => endLogin(db, id, "cancelled");
 
@@ -183,7 +201,7 @@ export async function approveLogin(db: Db, keys: SealingKeys, id: string, authFi
     const [login] = await tx.select({ provider: connectionLogins.provider }).from(connectionLogins).where(and(eq(connectionLogins.id, id), isOpen)).for("update");
     if (!login) return null;
     const saved = await saveConnection(tx, keys, login.provider, { method: "subscription", authFile, signedInAt: now }, actor);
-    await updateOpen(tx, id, { state: "approved", error: null });
+    await updateOpen(tx, id, { state: "approved", error: null, pastedCode: null });
     return saved;
   });
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { isLiveLogin, LOGIN_SPECS, LOGIN_TIMINGS, type Login, loginPrompt, loginStateAt, scrubLine, stepLogin } from "./connect-login";
-import type { LoginProviderId } from "./harness";
+import { checkLoginCode, isLiveLogin, LOGIN_SPECS, LOGIN_TIMINGS, type Login, loginPrompt, loginStateAt, scrubLine, stepLogin } from "./connect-login";
+import { HARNESSES, LOGIN_PROVIDER_IDS, type LoginProviderId } from "./harness";
 
 const E = "\x1b";
 
@@ -30,6 +30,10 @@ const GROK_OUTPUT = [
   "",
 ].join("\n");
 
+/** Recorded from agy 1.6.5's stdout, with stdin a pipe. */
+const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=c.apps.googleusercontent.com&code_challenge=x&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=W6sc";
+const ANTIGRAVITY_STDOUT = `Open this URL in a browser to sign in with Google:\n\n  ${GOOGLE_URL}\n\nPaste the authorization code (or full callback URL) and press Enter:\n`;
+
 const t0 = new Date("2026-11-30T17:00:00Z");
 const after = (ms: number) => new Date(t0.getTime() + ms);
 const starting: Login = { state: "starting", startedAt: t0 };
@@ -41,6 +45,8 @@ describe("connect-login", () => {
     expect(loginPrompt("codex", CODEX_STDOUT)).toEqual({ url: "https://auth.openai.com/codex/device", userCode: "BRQI-SC2DB" });
     expect(loginPrompt("cursor", CURSOR_STDOUT)).toEqual({ url: CURSOR_URL, userCode: null });
     expect(loginPrompt("grok", GROK_OUTPUT)).toEqual({ url: "https://accounts.x.ai/oauth2/device?user_code=KQ7M-W2PD", userCode: "KQ7M-W2PD" });
+    expect(loginPrompt("antigravity", ANTIGRAVITY_STDOUT)).toEqual({ url: GOOGLE_URL, userCode: null });
+    expect(loginPrompt("antigravity", ANTIGRAVITY_STDOUT.slice(0, 200)), "a link cut off mid-chunk").toBeNull();
   });
 
   test("each prompt arms the provider's countdown", () => {
@@ -54,13 +60,15 @@ describe("connect-login", () => {
       codex: (url) => CODEX_STDOUT.replace("https://auth.openai.com/codex/device", url),
       cursor: (url) => CURSOR_STDOUT.replace(CURSOR_URL, url),
       grok: (url) => GROK_OUTPUT.replace("https://accounts.x.ai/oauth2/device?user_code=KQ7M-W2PD", url),
+      antigravity: (url) => ANTIGRAVITY_STDOUT.replace(GOOGLE_URL, url),
     };
     const links: Record<LoginProviderId, string[]> = {
       codex: ["javascript:alert(1)//auth.openai.com/codex/device", "https://evil.example/codex/device", "https://auth.openai.com.evil.com/codex/device"],
       cursor: ["javascript:alert(1)//cursor.com/loginDeepControl?challenge=x", "https://evil.example/loginDeepControl?challenge=x", "https://cursor.com.evil.com/loginDeepControl?challenge=x"],
       grok: ["javascript:alert(1)//accounts.x.ai/oauth2/device?user_code=KQ7M-W2PD", "https://evil.example/oauth2/device?user_code=KQ7M-W2PD", "https://accounts.x.ai.evil.com/oauth2/device?user_code=KQ7M-W2PD"],
+      antigravity: ["javascript:alert(1)//accounts.google.com/o/oauth2/auth?x=1", "https://evil.example/o/oauth2/auth?x=1", "https://accounts.google.com.evil.com/o/oauth2/auth?x=1"],
     };
-    for (const provider of ["codex", "cursor", "grok"] as const) {
+    for (const provider of ["codex", "cursor", "grok", "antigravity"] as const) {
       for (const link of links[provider]) expect(loginPrompt(provider, hostile[provider](link)), `${provider}: ${link}`).toBeNull();
     }
   });
@@ -131,4 +139,18 @@ describe("connect-login", () => {
     expect(scrubLine(`  a\n  b ${"x".repeat(400)}`)).toBe("a b [redacted]");
     expect(scrubLine("y ".repeat(400)).length).toBe(300);
   });
+});
+
+describe("checkLoginCode", () => {
+  test("trims a pasted code and keeps it whole", () => {
+    expect(checkLoginCode("  4/0AbCd_ef-GH.1\n")).toEqual({ kind: "ok", code: "4/0AbCd_ef-GH.1" });
+  });
+
+  test.each(["", "  ", "two words", "a\nb", "$(id)", "a;b", "'a'", "x".repeat(2_049)])("refuses %p", (raw) => {
+    expect(checkLoginCode(raw).kind).toBe("refused");
+  });
+});
+
+test("only a sign-in that asks for a code back has somewhere to deliver it", () => {
+  for (const id of LOGIN_PROVIDER_IDS) expect(LOGIN_SPECS[id].codeFile !== null, id).toBe(HARNESSES[id].signIn === "paste_code");
 });

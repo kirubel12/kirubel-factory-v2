@@ -312,7 +312,7 @@ describe("the session's _meta", () => {
     expect(h.requests("session/load")[0]?.params).toEqual({ sessionId: "old", cwd: INPUT.cwd, mcpServers: [MCP], _meta: CLAUDE_WITH_SKILLS.sessionMeta });
   });
 
-  test.each(["codex", "cursor", "grok"] as const)("%s's session/new sends no _meta: it finds the skills in ~/.agents/skills", (harness) => {
+  test.each(["codex", "cursor", "grok", "antigravity"] as const)("%s's session/new sends no _meta: it finds the skills in ~/.agents/skills", (harness) => {
     const h = new Harness();
     const profile = { ...HARNESS_PROFILES[harness], sessionMeta: SESSION_META[harness]("/opt/factory", () => true) };
     h.feed({ kind: "boot", input: { ...INPUT, harness }, profile, mcp: MCP, now: 0 });
@@ -403,6 +403,7 @@ describe("driverStep across harnesses", () => {
   test("-32000 on session/new, and Cursor's -32603 with the message Failed to initialize session services, end failed_start credential_rejected", () => {
     const cases = [
       { profile: HARNESS_PROFILES.codex, input: CODEX_INPUT, error: acpError("Authentication required", -32000) },
+      { profile: HARNESS_PROFILES.antigravity, input: { ...INPUT, harness: "antigravity" as const, auth: { kind: "file" as const, text: "{}" } }, error: acpError("Authentication required", -32000) },
       { profile: HARNESS_PROFILES.cursor, input: { ...INPUT, harness: "cursor" as const, auth: { kind: "api_key" as const, value: "key_not-a-real-key-0000" } }, error: acpError("Internal error", -32603, { message: "Failed to initialize session services" }) },
     ];
     for (const { profile, input, error } of cases) {
@@ -500,14 +501,17 @@ describe("driverStep across harnesses", () => {
   });
 });
 
-const FAKE_AUTH: Record<Exclude<HarnessId, "claude">, TurnInput["auth"]> = {
+/** The harnesses with a recording; Antigravity takes only a Google login, so no fake credential reaches its provider. */
+type RecordedHarness = Exclude<HarnessId, "claude" | "antigravity">;
+
+const FAKE_AUTH: Record<RecordedHarness, TurnInput["auth"]> = {
   codex: { kind: "api_key", value: "sk-proj-not-a-real-key-p4-driver-0000" },
   cursor: { kind: "api_key", value: "key_not-a-real-key-p4-driver-0000" },
   grok: { kind: "api_key", value: "xai-not-a-real-key-p4-driver-0000" },
 };
 
 /** Replays a recording made by scripts/live-harnesses.ts with a fake credential. */
-function replayHarness(harness: Exclude<HarnessId, "claude">, name: string) {
+function replayHarness(harness: RecordedHarness, name: string) {
   const records = readAcpFixture(`${FIXTURES}${harness}-${name}.acp.jsonl`);
   const live = readFileSync(`${FIXTURES}${harness}-${name}.events.jsonl`, "utf8").trim().split("\n").map(parseLine).flatMap((l) => (l.kind === "event" ? [l.event] : []));
   const sent = records.filter((r) => r.dir === "out").map((r) => r.frame);

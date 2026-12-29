@@ -13,6 +13,11 @@ CURSOR_AGENT_VERSION=2026.11.22-e9042b2
 CURSOR_AGENT_URL=https://downloads.cursor.com/lab/$CURSOR_AGENT_VERSION/linux/x64/agent-cli-package.tar.gz
 CURSOR_AGENT_SHA256=7663b1c5d1b56e095ef8e23bef38d66df6cfd665c4873470214e0e411f0f97b3
 CURSOR_AGENT_DIR=/opt/cursor-agent/$CURSOR_AGENT_VERSION
+ANTIGRAVITY_VERSION=1.6.5
+ANTIGRAVITY_BUILD=6320729260687360
+ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/$ANTIGRAVITY_VERSION-$ANTIGRAVITY_BUILD/linux-x64/cli_linux_x64.tar.gz
+ANTIGRAVITY_SHA256=308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b
+ANTIGRAVITY_DIR=/opt/antigravity/$ANTIGRAVITY_VERSION
 CHROME_HEADLESS_SHELL_VERSION=159.0.8154.59
 CHROME_HEADLESS_SHELL_URL=https://storage.googleapis.com/chrome-for-testing-public/$CHROME_HEADLESS_SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip
 CHROME_HEADLESS_SHELL_SHA256=175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693
@@ -48,7 +53,7 @@ AGENT_TASKS=4096
 AGENT_FILE_BYTES=1073741824
 AGENT_OPEN_FILES=8192
 # .codex holds an installation_id that every job would share.
-AGENT_HOME_STATE=(.codex .grok .cursor .config/cursor .cache/cursor-compile-cache .agent-browser)
+AGENT_HOME_STATE=(.codex .grok .gemini .config/antigravity .cursor .config/cursor .cache/cursor-compile-cache .agent-browser)
 
 log() { printf 'base: %s\n' "$*" >&2; }
 fail() {
@@ -86,6 +91,14 @@ unpack_cursor() {
 	rm -rf "$dest"
 	mkdir -p "$dest"
 	tar -xzf "$tarball" -C "$dest" --strip-components=1 --no-same-owner
+}
+
+unpack_antigravity() {
+	local tarball=$1 want=$2 dest=$3
+	check_sha256 "$tarball" "$want" || fail "refusing $tarball"
+	rm -rf "$dest"
+	mkdir -p "$dest"
+	tar -xzf "$tarball" -C "$dest" --no-same-owner antigravity
 }
 
 unpack_chrome() {
@@ -174,6 +187,15 @@ install() {
 	chmod -R a+rX,go-w "$(dirname "$CURSOR_AGENT_DIR")"
 	ln -sfn "$CURSOR_AGENT_DIR/cursor-agent" /usr/local/bin/agent
 
+	tarball=$(mktemp)
+	log "download $ANTIGRAVITY_URL"
+	curl -fsSL --proto =https -o "$tarball" "$ANTIGRAVITY_URL"
+	unpack_antigravity "$tarball" "$ANTIGRAVITY_SHA256" "$ANTIGRAVITY_DIR"
+	rm -f "$tarball"
+	chown -R root:root "$ANTIGRAVITY_DIR"
+	chmod -R a+rX,go-w "$(dirname "$ANTIGRAVITY_DIR")"
+	ln -sfn "$ANTIGRAVITY_DIR/antigravity" /usr/local/bin/agy
+
 	local zip
 	zip=$(mktemp)
 	log "download $CHROME_HEADLESS_SHELL_URL"
@@ -211,7 +233,7 @@ verify_containment() {
 	for dir in "${dirs[@]}" "$(npm prefix --global)" "$(npm root --global)"; do
 		if [ -e "$dir" ] && runner_writable "$dir"; then fail "$dir, on root's PATH or npm's global prefix, is writable by $RUNNER"; fi
 	done
-	found=$(as_runner find "$FACTORY_DIR" "$(dirname "$CURSOR_AGENT_DIR")" "$(dirname "$CHROME_HEADLESS_SHELL_DIR")" /usr/local "$(runner_home)/.agents" -writable -print -quit 2>/dev/null) || true
+	found=$(as_runner find "$FACTORY_DIR" "$(dirname "$CURSOR_AGENT_DIR")" "$(dirname "$ANTIGRAVITY_DIR")" "$(dirname "$CHROME_HEADLESS_SHELL_DIR")" /usr/local "$(runner_home)/.agents" -writable -print -quit 2>/dev/null) || true
 	[ -z "$found" ] || fail "$found is writable by $RUNNER"
 	if as_runner sudo -n true >/dev/null 2>&1; then fail "$RUNNER can sudo"; fi
 	for group in $(id -nG "$RUNNER"); do
@@ -275,10 +297,10 @@ verify_no_agent_state() {
 
 verify() {
 	local missing="" tool
-	for tool in node npm git bun claude-agent-acp codex-acp codex agent grok chrome-headless-shell agent-browser runuser prlimit; do have "$tool" || missing="$missing $tool"; done
+	for tool in node npm git bun claude-agent-acp codex-acp codex agent grok agy chrome-headless-shell agent-browser runuser prlimit; do have "$tool" || missing="$missing $tool"; done
 	[ -z "$missing" ] || fail "missing tools:$missing"
 
-	local node_version bun_version git_version acp_version sdk_version codex_acp_version cursor_version grok_version chrome_version agent_browser_version pstack_version runner_uid probe_home
+	local node_version bun_version git_version acp_version sdk_version codex_acp_version cursor_version grok_version antigravity_version chrome_version agent_browser_version pstack_version runner_uid probe_home
 	node_version=$(node -p 'process.versions.node')
 	[ "${node_version%%.*}" -ge "$NODE_MAJOR_MIN" ] || fail "node $node_version is older than $NODE_MAJOR_MIN"
 	bun_version=$(bun --version)
@@ -306,6 +328,8 @@ verify() {
 	[ "$cursor_version" = "$CURSOR_AGENT_VERSION" ] || fail "agent is $cursor_version, want $CURSOR_AGENT_VERSION"
 	grok_version=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" GROK_DISABLE_AUTOUPDATER=1 grok --version | cut -d' ' -f2) || fail "$RUNNER cannot run grok"
 	[ "$grok_version" = "$GROK_VERSION" ] || fail "grok is $grok_version, want $GROK_VERSION"
+	antigravity_version=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" agy --version) || fail "$RUNNER cannot run agy"
+	[ "$antigravity_version" = "$ANTIGRAVITY_VERSION" ] || fail "agy is $antigravity_version, want $ANTIGRAVITY_VERSION"
 	agent_browser_version=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" agent-browser --version | awk '{ print $NF }') || fail "$RUNNER cannot run agent-browser"
 	[ "$agent_browser_version" = "$AGENT_BROWSER_VERSION" ] || fail "agent-browser is $agent_browser_version, want $AGENT_BROWSER_VERSION"
 	as_runner env HOME="$probe_home" TMPDIR="$probe_home" AGENT_BROWSER_EXECUTABLE_PATH="$CHROME_HEADLESS_SHELL" AGENT_BROWSER_NO_VERSION_CHECK=1 \
@@ -320,9 +344,9 @@ verify() {
 	verify_limits
 	verify_no_agent_state
 
-	node -e 'const [node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, pstack, runnerUid] = process.argv.slice(1);
-console.log(JSON.stringify({ node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, pstack, runnerUid: Number(runnerUid) }));' \
-		"$node_version" "$bun_version" "$git_version" "$acp_version" "$sdk_version" "$codex_acp_version" "$cursor_version" "$grok_version" "$chrome_version" "$agent_browser_version" "$pstack_version" "$runner_uid"
+	node -e 'const [node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, antigravity, chromeHeadlessShell, agentBrowser, pstack, runnerUid] = process.argv.slice(1);
+console.log(JSON.stringify({ node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, antigravity, chromeHeadlessShell, agentBrowser, pstack, runnerUid: Number(runnerUid) }));' \
+		"$node_version" "$bun_version" "$git_version" "$acp_version" "$sdk_version" "$codex_acp_version" "$cursor_version" "$grok_version" "$antigravity_version" "$chrome_version" "$agent_browser_version" "$pstack_version" "$runner_uid"
 }
 
 write_manifest() {

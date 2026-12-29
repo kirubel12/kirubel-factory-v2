@@ -66,7 +66,8 @@ export async function runDriver(run: DriverRun): Promise<void> {
   if (!prepared.ok) process.stderr.write(`preparing ${screenshots} failed: ${prepared.error}\n`);
   const screenshotsEnv = prepared.ok ? [{ name: SCREENSHOTS_ENV, value: screenshots }] : [];
   const limits = user ? agentLimits(readFileSync("/proc/self/limits", "utf8")) : null;
-  const command = limits ? withProcessLimits(profile.command, limits) : profile.command;
+  const agentCommand = profile.command(creds);
+  const command = limits ? withProcessLimits(agentCommand, limits) : agentCommand;
   const agent = spawn(command[0] as string, command.slice(1), {
     cwd: input.cwd,
     env: agentEnv(profile, input, user, creds),
@@ -206,7 +207,7 @@ export function agentEnv(profile: HarnessProfile, input: TurnInput, user: AgentU
 
 /** Codex refuses to start when CODEX_HOME is missing, so the dir exists for an api_key turn too. */
 export function writeCredentials(creds: string, profile: HarnessProfile, input: TurnInput, user: AgentUser | null): void {
-  const { loginFile } = profile.credentials;
+  const { loginFile, keepsState } = profile.credentials;
   if (loginFile === null) return;
   ensureDriverOnlyDir(dirname(creds));
   if (lstatSync(creds, { throwIfNoEntry: false })?.isDirectory() === false) unlinkSync(creds);
@@ -214,7 +215,7 @@ export function writeCredentials(creds: string, profile: HarnessProfile, input: 
   chmodSync(creds, 0o700);
   if (user) chownSync(creds, user.uid, user.gid);
   const login = input.auth.kind === "file" ? { file: loginFile, text: input.auth.text } : null;
-  refillAsAgent(creds, login, user);
+  refillAsAgent(creds, login, keepsState ? loginFile : null, user);
 }
 
 function ensureDriverOnlyDir(dir: string): void {
@@ -223,8 +224,8 @@ function ensureDriverOnlyDir(dir: string): void {
   if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o022) throw new Error(`${dir} must be a directory of the driver's own that no one else can write`);
 }
 
-function refillAsAgent(creds: string, login: { file: string; text: string } | null, user: AgentUser | null): void {
-  const filled = spawnSync("sh", ["-c", REFILL_CREDS, "sh", creds, login?.file ?? ""], {
+function refillAsAgent(creds: string, login: { file: string; text: string } | null, onlyFile: string | null, user: AgentUser | null): void {
+  const filled = spawnSync("sh", ["-c", REFILL_CREDS, "sh", creds, login?.file ?? "", onlyFile ?? ""], {
     input: login?.text ?? "",
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
     ...(user ? { uid: user.uid, gid: user.gid } : {}),
@@ -234,7 +235,7 @@ function refillAsAgent(creds: string, login: { file: string; text: string } | nu
 
 const REFILL_CREDS = `set -eu
 chmod -R u+rwX "$1" 2>/dev/null || true
-find "$1" -mindepth 1 -delete
+if [ -n "$3" ]; then rm -rf "$1/$3"; else find "$1" -mindepth 1 -delete; fi
 [ -n "$2" ] || exit 0
 umask 077
 mkdir -p "$(dirname "$1/$2")"
