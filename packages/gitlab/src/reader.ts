@@ -1,4 +1,4 @@
-import { clipText, type PrSnapshot, type RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
+import { BaseBranch, clipText, type PrSnapshot, type RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
 import { type CloseAnswer, type Fetch, GitSha, type PrReader, type PullRead, type RetryPolicy } from "@factory/github";
 import { z } from "zod";
 import { currentUser, type GitLabUser } from "./account";
@@ -14,6 +14,8 @@ export class NotOnGitLab extends Error {
   }
 }
 
+/** Null while the project has no commit. */
+const Project = z.object({ default_branch: BaseBranch.nullish() });
 const Person = z.object({ username: z.string() });
 const MergeRequest = z.object({
   iid: z.number().int().positive(),
@@ -135,6 +137,11 @@ export function gitLabReader(token: string, fetchFn: Fetch = fetch, retry?: Retr
     async commit(repo, sha) {
       const commit = await client.json("GET", `${projectPath(repo)}/repository/commits/${sha}`, Commit);
       return { parents: commit.parent_ids, author: commit.author_name, byGitHub: false };
+    },
+    async defaultBranch(repo) {
+      const { default_branch } = await client.json("GET", projectPath(repo), Project);
+      if (!default_branch) throw new GitLabError(404, "GET", projectPath(repo), "the project has no default branch: push a first commit to it");
+      return default_branch;
     },
     async branchHead(repo, branch) {
       const commit = await branchAt(client, repo, branch);

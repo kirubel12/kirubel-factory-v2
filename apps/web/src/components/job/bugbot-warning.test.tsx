@@ -1,4 +1,4 @@
-import { ActorId, BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, type BoardCard, decideMerge, inboxItemOf, JobId, type MergeInput, NO_JOB_SPEND, RepoFullName } from "@factory/core";
+import { ActorId, BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, type BoardCard, decideMerge, inboxItemOf, JobId, MAIN_BRANCH, type MergeInput, NO_JOB_SPEND, RepoFullName } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,7 +14,7 @@ const OWNER = { actor: ActorId.parse("user:me"), role: "owner" } as const;
 const verdict = (bugbot: MergeInput["pr"]["bugbot"], waitedMs: number) =>
   decideMerge({
     pr: { headSha: HEAD, draft: false, mergeable: "mergeable", checks: { kind: "read", value: { kind: "success", names: ["test"] } }, bugbot, baseRef: "main", author: "marshal-factory[bot]", reviews: [], files: [], filesTruncated: false },
-    headOwned: true,
+    headOwned: true, baseBranch: MAIN_BRANCH,
     host: "github",
     purpose: "work",
     assessment: { recommendation: "merge", interpretation: "Rename it.", assumptions: [], confidence: { confident: true } },

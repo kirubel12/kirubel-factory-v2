@@ -1,4 +1,4 @@
-import { gitLabRepo, type RepoFullName } from "@factory/core";
+import { BaseBranch, MAIN_BRANCH, gitLabRepo, type RepoFullName } from "@factory/core";
 import { FakeGitLab } from "@factory/testing";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { checkProjectAccess, maintainedProject, maintainedProjects, tokenInfo } from "./account";
@@ -67,6 +67,15 @@ test("files: a path with a space reads, a missing file is null, and a missing pr
   await expect(reader().branchHead(repo, "trunk")).rejects.toThrow("no trunk branch");
 });
 
+test("the default branch is the project's own, and a project with no commit is refused by name", async () => {
+  const master = gitLabRepo("acme/old") as RepoFullName;
+  gitlab.seedProject("acme/old", { "README.md": "x\n" }, { branch: "master" });
+  expect(await reader().defaultBranch(repo)).toBe(MAIN_BRANCH);
+  expect(await reader().defaultBranch(master)).toBe(BaseBranch.parse("master"));
+  gitlab.projects.set("acme/old", { id: 99, role: 40, defaultBranch: "unborn" });
+  await expect(reader().defaultBranch(master)).rejects.toThrow("no default branch: push a first commit");
+});
+
 test("what the factory does not do on GitLab throws and sends nothing", async () => {
   await expect(reader().merge(repo, { number: 1, headSha: "a".repeat(40) } as never, {} as never)).rejects.toBeInstanceOf(NotOnGitLab);
   expect(gitlab.calls).toEqual([]);
@@ -84,7 +93,7 @@ test("a clone gets a read-only token for its project that expires, and revoking 
 
 test("only projects the user maintains are listed, across pages, and access is checked per project", async () => {
   gitlab.seedProject("acme/readonly", { a: "a" }, { role: 30 });
-  for (let i = 0; i < 101; i++) gitlab.projects.set(`bulk/p${i}`, { id: 9000 + i, role: 50 });
+  for (let i = 0; i < 101; i++) gitlab.projects.set(`bulk/p${i}`, { id: 9000 + i, role: 50, defaultBranch: "main" });
   const { repos, complete } = await maintainedProjects(client());
   const names: string[] = repos;
   expect(complete).toBe(true);

@@ -1,4 +1,4 @@
-import { type Recipe, RepoFullName, SandboxGroupId, SnapshotId, snapshotBuildState, type TaskStarter } from "@factory/core";
+import { MAIN_BRANCH, type Recipe, RepoFullName, SandboxGroupId, SnapshotId, snapshotBuildState, type TaskStarter } from "@factory/core";
 import {
   baseSnapshotStatuses,
   claimWarmSnapshotBuild,
@@ -101,7 +101,7 @@ describeDb("a warm snapshot built in a local sandbox from a real clone", () => {
         provisionHash: baseProvision().hash,
         driver: { root: `${api.root}/factory` },
         workspace: { rootInSandbox: `${api.root}/workspace`, user: null },
-        source: { mode: "clone", access: async () => ({ kind: "granted" }), mint },
+        source: { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint },
         timings: TIMINGS,
         clock: () => new Date(),
         log: () => {},
@@ -177,7 +177,7 @@ describeDb("warm snapshot builds against Postgres and a fake Render", () => {
       provisionHash,
       driver: {},
       workspace: { rootInSandbox: "/workspace", user: "runner" },
-      source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: "https://github.com/acme/warm.git", username: "x-access-token", token: TOKEN, revoke: async () => {} }) },
+      source: { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint: async () => ({ cloneUrl: "https://github.com/acme/warm.git", username: "x-access-token", token: TOKEN, revoke: async () => {} }) },
       timings: TIMINGS,
       clock: () => new Date(),
       log: () => {},

@@ -124,7 +124,7 @@ export function retryRefusedText({ reason, detail, close }: RetryRefusal, repo: 
   const message = detail.replace(/\.$/, "");
   switch (reason) {
     case "close_refused":
-      if (close?.merged) return `${name} was merged on ${host} before the factory could close it, so its work is on main. Press Retry again only to start a new attempt anyway. That attempt is not told about ${name}.`;
+      if (close?.merged) return `${name} was merged on ${host} before the factory could close it, so its work is on the base branch. Press Retry again only to start a new attempt anyway. That attempt is not told about ${name}.`;
       return `${close ? name : "The PR"} was not closed: ${message}. Close ${name} on ${host}, then press Retry again.`;
     case "close_failed":
       return `Closing ${name} kept failing: ${message}. Close ${name} on ${host}, then press Retry again.`;

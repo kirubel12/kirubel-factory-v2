@@ -131,13 +131,14 @@ export const LOGIN_SPECS: Record<LoginProviderId, LoginSpec> = {
       return url && userCode ? { url, userCode } : null;
     },
   },
+  /** `agy login` signs in too, but `agy acp`, which runs the turns, never reads the file it writes. */
   antigravity: {
-    command: asRunnerWithCode(antigravityHome, `HOME=${antigravityHome} AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true AGY_CLI_DISABLE_AUTO_UPDATE=true`, "agy login --no-browser", antigravityCode),
-    loginFile: `${antigravityHome}/.gemini/antigravity-cli/antigravity-oauth-token-unified`,
+    command: asRunnerWithCode(antigravityHome, `HOME=${antigravityHome} AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true AGY_CLI_DISABLE_AUTO_UPDATE=true`, "agy acp --login", antigravityCode),
+    loginFile: `${antigravityHome}/.gemini/antigravity-cli/antigravity-oauth-token`,
     codeFile: antigravityCode,
     linkLifetimeMs: minutes(15),
     prompt(output) {
-      const url = firstMatch(output, /(https:\/\/accounts\.google\.com\/o\/oauth2\/auth\?\S+)\s+Paste the authorization code/);
+      const url = firstMatch(output, /(https:\/\/accounts\.google\.com\/o\/oauth2\/auth\?\S+)\s+Then paste the authorization code/);
       return url ? { url, userCode: null } : null;
     },
   },

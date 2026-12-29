@@ -1,3 +1,4 @@
+import { MAIN_BRANCH } from "./branch";
 import type { EvidenceSummary } from "./evidence";
 import { describe, expect, test } from "bun:test";
 import { type ActionState, BOARD_COLUMNS, boardCard, type BoardRow, type DecisionRow, jobActions } from "./board";
@@ -165,6 +166,7 @@ describe("the board", () => {
     const { outcome, blockers, reasons } = decideMerge({
       pr: { headSha: head, draft: false, mergeable: "mergeable", checks: { kind: "read", value: { kind: "success", names: ["test"] } }, bugbot: { state: "pending" }, baseRef: "main", author: "marshal-factory[bot]", reviews: [], files: [], filesTruncated: false },
       headOwned: true,
+      baseBranch: MAIN_BRANCH,
       purpose: "work",
       host: "github",
       assessment: { recommendation: "merge", interpretation: "Rename it.", assumptions: [], confidence: { confident: true } },

@@ -86,10 +86,10 @@ export async function buildWarmSnapshot(deps: WarmBuildDeps, { repo, rebuild }: 
   const { db, sandboxes, groupId, log } = deps;
   const timings = deps.lease ?? BUILD_LEASE;
   if (!(await readyBaseSnapshot(db, deps.provisionHash, groupId))) throw new NoReadyBase();
-  if (deps.source.mode !== "clone") throw new Refused("a warm snapshot clones main from GitHub, which a scratch workspace has no access to");
+  if (deps.source.mode !== "clone") throw new Refused("a warm snapshot clones the repo from its host, which a scratch workspace has no access to");
   for (;;) {
     const target = await loadWarmTarget(db, repo);
-    if (!target) throw new Refused(`${repo} has no recipe whose warm files were read; Refresh recipe on /repos reads main again`);
+    if (!target) throw new Refused(`${repo} has no recipe whose warm files were read; Refresh recipe on /repos reads its default branch again`);
     const plan = planOf(deps, target);
     if (!rebuild) {
       const existing = await usableReady(sandboxes, groupId, { find: () => readyWarmSnapshotForKey(db, plan), retire: (id) => retireWarmSnapshot(db, id) }, log);
@@ -165,7 +165,7 @@ async function prepareWarm(deps: WarmBuildDeps, sandboxId: SandboxId, target: Wa
     },
   };
   const checkedOut = await checkoutCommit(checkoutDeps, sandboxId, { repo: target.repo, jobKey: CHECKOUT, key: CHECKOUT, sha: target.mainSha });
-  if (checkedOut.kind === "blocked") throw new Refused(`main could not be fetched: ${checkedOut.outcome}`);
+  if (checkedOut.kind === "blocked") throw new Refused(`the default branch could not be fetched: ${checkedOut.outcome}`);
   signal.throwIfAborted();
   const setupDeps: SetupDeps = { ...deps, repoSecrets: async () => [], crash: () => {} };
   const setup = await setupWorkspace(setupDeps, { repo: target.repo, key: CHECKOUT }, sandboxId, target.recipeHash);

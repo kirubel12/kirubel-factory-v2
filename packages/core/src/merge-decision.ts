@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { MergeAssessment } from "./assessment";
+import type { BaseBranch } from "./branch";
 import { matchesAny } from "./globs";
 import type { JobPurpose } from "./onboarding";
 import { missingPermissionText, type PrSnapshot } from "./pr-view";
@@ -24,7 +25,7 @@ export type MergeMethod = (typeof MERGE_METHODS)[number];
 export const MERGE_METHOD: MergeMethod = "squash";
 
 export const FOREIGN_HEAD = "The branch has commits the factory did not make.";
-export const NOT_FACTORY_PR = "The PR is not the factory's own PR against main.";
+export const NOT_FACTORY_PR = "The PR is not the factory's own PR against the branch its job started from.";
 export const GITLAB_MERGE = "Review and merge it in GitLab. The factory does not merge merge requests.";
 export const NO_CI = "No CI ran on this repo. A human must review.";
 export const DRAFT = "The PR is a draft.";
@@ -45,6 +46,8 @@ const TRUSTED: Record<RepoHost, readonly string[]> = { github: [".github/**", RE
 export interface MergeInput {
   host: RepoHost;
   pr: Pick<PrSnapshot, "headSha" | "draft" | "mergeable" | "checks" | "bugbot" | "baseRef" | "author" | "reviews" | "files" | "filesTruncated">;
+  /** The branch the attempt started from, which is the only one its PR may target. */
+  baseBranch: BaseBranch;
   headOwned: boolean;
   assessment: MergeAssessment | null;
   limits: readonly string[];
@@ -85,22 +88,22 @@ function onboardingScopeOf(pr: Pick<PrSnapshot, "files" | "filesTruncated">): st
 }
 
 /** The factory reads no pipelines or approvals on GitLab, so it names only what it knows and leaves the merge to a person. */
-function gitLabBlockers({ pr, headOwned, purpose }: Pick<MergeInput, "pr" | "headOwned" | "purpose">): string[] {
+function gitLabBlockers({ pr, baseBranch, headOwned, purpose }: Pick<MergeInput, "pr" | "baseBranch" | "headOwned" | "purpose">): string[] {
   return [
     GITLAB_MERGE,
     ...(headOwned ? [] : [FOREIGN_HEAD]),
-    ...(pr.baseRef === "main" ? [] : [NOT_FACTORY_PR]),
+    ...(pr.baseRef === baseBranch ? [] : [NOT_FACTORY_PR]),
     ...(pr.mergeable === "conflicting" ? [CONFLICTS] : []),
     ...(purpose === "onboarding" ? onboardingScopeOf(pr) : trustEditsOf(pr.files, "gitlab")),
   ];
 }
 
-export function factBlockers(input: Pick<MergeInput, "host" | "pr" | "headOwned" | "purpose">): string[] {
+export function factBlockers(input: Pick<MergeInput, "host" | "pr" | "baseBranch" | "headOwned" | "purpose">): string[] {
   if (input.host === "gitlab") return gitLabBlockers(input);
   const { pr } = input;
   const blockers: string[] = [];
   if (!input.headOwned) blockers.push(FOREIGN_HEAD);
-  if (pr.baseRef !== "main" || !pr.author.endsWith("[bot]")) blockers.push(NOT_FACTORY_PR);
+  if (pr.baseRef !== input.baseBranch || !pr.author.endsWith("[bot]")) blockers.push(NOT_FACTORY_PR);
   if (pr.mergeable === "conflicting") blockers.push(CONFLICTS);
   if (pr.mergeable === "unknown") blockers.push(MERGEABILITY_UNKNOWN);
   if (pr.checks.kind === "missing_permission") blockers.push(`${missingPermissionText(pr.checks)}.`);

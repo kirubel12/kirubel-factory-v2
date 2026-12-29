@@ -171,7 +171,7 @@ const READ_WAIT_MS = 45_000;
 
 /** The notice for a recipe read: under way while the page polls, then landed, or a nudge once it has taken too long. */
 function readingNotice({ after, since }: { after: number; since: number }, readAt: Date | null, now: number, host: string): { text: string; tone: CardNotice["tone"]; polling: boolean } | null {
-  if (readAt !== null && readAt.getTime() > after) return { text: "Recipe read from main.", tone: "success", polling: false };
+  if (readAt !== null && readAt.getTime() > after) return { text: "Recipe read from the default branch.", tone: "success", polling: false };
   if (now - since > READ_WAIT_MS) return { text: `The read has not landed yet. ${host} may be slow or unreachable: click Refresh to try again.`, tone: "error", polling: false };
   return null;
 }
@@ -352,7 +352,7 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
   const state = onboardingStateOf(read && { hash: read.recipe?.hash ?? null, error: read.error, readAt: read.readAt }, job);
   const at = read ? (
     <>
-      Read <LocalTime iso={read.readAt.toISOString()} /> at main <span className="font-mono">{read.mainSha.slice(0, 7)}</span>.
+      Read <LocalTime iso={read.readAt.toISOString()} /> at <span className="font-mono">{read.mainSha.slice(0, 7)}</span>.
     </>
   ) : null;
   let tone = "text-muted-foreground";
@@ -385,7 +385,7 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
     case "needs_recipe":
       line = (
         <>
-          Needs a recipe: main has no {RECIPE_PATH}. {at}
+          Needs a recipe: the default branch has no {RECIPE_PATH}. {at}
         </>
       );
       break;
@@ -407,7 +407,7 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
       );
       break;
     case "landing":
-      line = <>Recipe PR merged; reading main. {jobLink(state.job)}.</>;
+      line = <>Recipe PR merged; reading the default branch. {jobLink(state.job)}.</>;
       break;
     case "failed":
       tone = "text-destructive-foreground";
@@ -448,7 +448,7 @@ function WarmState({ repo, hasRecipe, invalid, overview }: { repo: RepoFullName;
   const stale = overview?.stale ?? null;
   const readyLine = ready ? (
     <>
-      Ready: key <span className="font-mono">{shortHash(ready.warmKey)}</span>, built <LocalTime iso={ready.finishedAt.toISOString()} /> at main <span className="font-mono">{ready.mainSha.slice(0, 7)}</span>.
+      Ready: key <span className="font-mono">{shortHash(ready.warmKey)}</span>, built <LocalTime iso={ready.finishedAt.toISOString()} /> at <span className="font-mono">{ready.mainSha.slice(0, 7)}</span>.
     </>
   ) : null;
   const staleLine = stale ? (
@@ -462,7 +462,7 @@ function WarmState({ repo, hasRecipe, invalid, overview }: { repo: RepoFullName;
   if (newest?.status === "building") {
     line = (
       <>
-        Building since <LocalTime iso={newest.startedAt.toISOString()} /> at main <span className="font-mono">{newest.mainSha.slice(0, 7)}</span>. {inUse}
+        Building since <LocalTime iso={newest.startedAt.toISOString()} /> at <span className="font-mono">{newest.mainSha.slice(0, 7)}</span>. {inUse}
       </>
     );
   } else if (newest?.status === "failed") {

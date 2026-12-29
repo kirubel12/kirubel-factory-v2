@@ -1,4 +1,4 @@
-import { nextTurnStep, openPrKey, type SandboxId, type TaskAttempt, TURN_DEADLINE_MS, type TurnId, type TurnOutcome, turnPrompt, type TurnProgress, type TurnStep } from "@factory/core";
+import { MAIN_BRANCH, nextTurnStep, openPrKey, type SandboxId, type TaskAttempt, TURN_DEADLINE_MS, type TurnId, type TurnOutcome, turnPrompt, type TurnProgress, type TurnStep } from "@factory/core";
 import { endTurnUnlessDecided, kickJob, kickWaitingJobs, loadPrHandoff, loadRepoRecipe, loadTurnProgress, recordPrResult, recordTurnFact, stopRequested, turnCostUsd } from "@factory/db";
 import { driverHost, type TurnAuth, type TurnInputFields, turnInputIssue } from "@factory/driver/host";
 import { classify, type Failure } from "../failure";
@@ -83,7 +83,7 @@ async function afterStepFailed(deps: TurnDeps, p: TurnProgress, step: ActiveStep
 const inputOf = (p: TurnProgress, cwd: string, auth: TurnAuth): TurnInputFields => ({
   turn_id: p.turn.id,
   input_id: p.turn.id,
-  prompt: turnPrompt(p.turn.kind, p.turn.baseRefresh ? `${p.turn.prompt}\n\norigin/main is at ${p.turn.baseRefresh.sha}.` : p.turn.prompt),
+  prompt: turnPrompt(p.turn.kind, p.turn.baseRefresh ? `${p.turn.prompt}\n\norigin/${p.workspace?.baseBranch ?? MAIN_BRANCH} is at ${p.turn.baseRefresh.sha}.` : p.turn.prompt),
   resume: p.turn.resume ? { session_id: p.turn.resume.sessionId } : null,
   cwd,
   model: p.turn.model,
@@ -133,7 +133,7 @@ async function performTurnStep(deps: TurnDeps, p: TurnProgress, step: ActiveStep
       const prepared = await prepareWorkspace(deps, p, step.sandboxId);
       if (prepared.kind === "blocked") return writeBackAndEnd(deps, p, prepared.outcome);
       await crash("after-prepare");
-      await recordTurnFact(db, p, { kind: "workspace_prepared", path: prepared.path, baseSha: prepared.baseSha, mode: prepared.mode });
+      await recordTurnFact(db, p, { kind: "workspace_prepared", path: prepared.path, baseSha: prepared.baseSha, mode: prepared.mode, baseBranch: prepared.baseBranch });
       return;
     }
     case "setup_workspace": {

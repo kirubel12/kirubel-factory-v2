@@ -132,7 +132,7 @@ Metrics are a filter: a feature request that moves none of these waits.
 - **Preview URLs for apps the agent starts.** Render Sandboxes don't support inbound URLs yet.
 - T3 Code, Herdr or any other desktop agent environment in the runtime path.
 - A hosted multi-tenant service, billing or organizations beyond one team.
-- Bitbucket, self-hosted GitLab, or repos whose default branch isn't `main` (configurable later).
+- Bitbucket, self-hosted GitLab, or working from a branch other than the repo's default branch.
 - On gitlab.com, anything past the open merge request. The factory opens and updates merge requests; a person reviews and merges them in GitLab. It does not merge or revert there, read pipelines, attach screenshots, take jobs from GitLab issues, or offer sign-in with GitLab.
 - Render Credential Brokering and Claude Managed Agents. Both are early access and kept out of the starter template.
 - Spend caps that stop a run. Spend is shown, never enforced (same as V1).

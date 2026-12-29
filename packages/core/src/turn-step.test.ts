@@ -1,3 +1,4 @@
+import { MAIN_BRANCH } from "./branch";
 import { describe, expect, test } from "bun:test";
 import { decidePrRevive, decideRevive, type RunStatus } from "./dispatch";
 import { AttemptNumber, JobId, RepoFullName, SandboxId, TurnId } from "./ids";
@@ -17,7 +18,7 @@ function progress(over: Over = {}): TurnProgress {
     attempt: AttemptNumber.parse(1),
     attemptVersion: 3,
     sandbox: over.sandbox ?? { state: "attached", name: "fx-a", sandboxId, credential: null },
-    workspace: over.workspace === undefined ? { path: "/workspace/D1", baseSha: "a".repeat(40) } : over.workspace,
+    workspace: over.workspace === undefined ? { path: "/workspace/D1", baseSha: "a".repeat(40), baseBranch: MAIN_BRANCH } : over.workspace,
     setup: over.setup ?? { state: "none" },
     turn: {
       id: TurnId.parse("turn_1"),

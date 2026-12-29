@@ -1,3 +1,4 @@
+import { BaseBranch, MAIN_BRANCH } from "./branch";
 import { describe, expect, test } from "bun:test";
 import type { MergeAssessment } from "./assessment";
 import { AUTONOMY_LEVELS, BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, decideMerge, factBlockers, FOREIGN_HEAD, mergeGate, type MergeInput, NO_CI, ONBOARDING_REVIEW, policyReasons } from "./merge-decision";
@@ -10,6 +11,7 @@ const success: MergeInput["pr"]["checks"] = { kind: "read", value: { kind: "succ
 const input = (over: Partial<MergeInput> = {}, pr: Partial<MergeInput["pr"]> = {}): MergeInput => ({
   pr: { headSha: HEAD, draft: false, mergeable: "mergeable", checks: success, bugbot: { state: "pending" }, baseRef: "main", author: "marshal-factory[bot]", reviews: [], files: [{ path: "hello.txt", additions: 1, deletions: 0 }], filesTruncated: false, ...pr },
   headOwned: true,
+  baseBranch: MAIN_BRANCH,
   assessment: confident,
   limits: [],
   refused: null,
@@ -50,7 +52,9 @@ describe("the merge decision", () => {
       "A check failed on the latest commit.",
     ]);
     expect(factBlockers(input({}, { checks: { kind: "missing_permission", grant: "checksRead", needs: ["checks"], detail: "422" } }))).toEqual(["The App needs Checks read."]);
-    expect(factBlockers(input({}, { baseRef: "develop" }))).toEqual(["The PR is not the factory's own PR against main."]);
+    expect(factBlockers(input({}, { baseRef: "develop" }))).toEqual(["The PR is not the factory's own PR against the branch its job started from."]);
+    expect(factBlockers(input({ baseBranch: BaseBranch.parse("master") }, { baseRef: "master" })), "the job started from master").toEqual([]);
+    expect(factBlockers(input({ baseBranch: BaseBranch.parse("master") })), "retargeted from master to main").toEqual(["The PR is not the factory's own PR against the branch its job started from."]);
     expect(factBlockers(input({}, { files: [{ path: ".factory/setup.json", additions: 1, deletions: 0 }] }))).toEqual(["The pull request edits what the checks trust: .factory/setup.json."]);
   });
 

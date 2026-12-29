@@ -66,7 +66,7 @@ export const screenshotDir = (checkout: string, turn: TurnId) => `${dirname(chec
 
 export const CREDS_ROOT = "/factory/creds";
 
-export const LOGIN_FILES: { readonly [P in LoginProviderId]: string } = { codex: "auth.json", cursor: "cursor/auth.json", grok: "auth.json", antigravity: "antigravity-cli/antigravity-oauth-token-unified" };
+export const LOGIN_FILES: { readonly [P in LoginProviderId]: string } = { codex: "auth.json", cursor: "cursor/auth.json", grok: "auth.json", antigravity: "antigravity-cli/antigravity-oauth-token" };
 
 const loginFilePath = (credsRoot: string, provider: LoginProviderId) => `${credsRoot}/${provider}/${LOGIN_FILES[provider]}`;
 

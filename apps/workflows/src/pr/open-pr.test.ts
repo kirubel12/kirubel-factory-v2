@@ -1,4 +1,4 @@
-import { actorOf, AttemptNumber, attemptBranch, type HarnessId, type JobId, RECIPE_PATH, RepoFullName, reportMoveId, type RunStatus, SandboxGroupId, type ScreenshotClaim, ScreenshotName, type TaskName, type TaskStarter, type TurnId } from "@factory/core";
+import { MAIN_BRANCH, actorOf, AttemptNumber, attemptBranch, type HarnessId, type JobId, RECIPE_PATH, RepoFullName, reportMoveId, type RunStatus, SandboxGroupId, type ScreenshotClaim, ScreenshotName, type TaskName, type TaskStarter, type TurnId } from "@factory/core";
 import { append, appendTurnLines, claimJob, saveConnection, seedRepo, unsealConnection, createDatabase, type Database, insertEvents, llmTurnToken, loadPrHandoff, moveStage, readStream, revivePr, schema, sealingKeysFrom, turnHead, turnIdOf, unsealRepoSecrets } from "@factory/db";
 import { PR_FAILURE_TEXT, type PrEvidence, type StageReport, turnDispatched, turnRequested } from "@factory/events";
 import { migrate } from "@factory/db/migrate";
@@ -105,7 +105,7 @@ describeDb("openPr against Postgres, a local sandbox, the real driver and a fake
       repoSecrets: (repo) => unsealRepoSecrets(pg.db, LLM_KEY, repo),
       driver: { bundle, root: `${api.root}/factory`, credsRoot: `${api.root}/factory/creds` },
       workspace: { rootInSandbox: `${api.root}/workspace`, user: null },
-      source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: credentialFree(from.cloneUrl), username: "x-access-token", token: from.token, revoke: async () => {} }) },
+      source: { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint: async () => ({ cloneUrl: credentialFree(from.cloneUrl), username: "x-access-token", token: from.token, revoke: async () => {} }) },
       crash: noCrash,
       clock: () => new Date(),
       timings: { segmentMs: 30_000, reattachDelayMs: () => 10, batchLines: 50, batchMs: 20, setupMs: 60_000 },

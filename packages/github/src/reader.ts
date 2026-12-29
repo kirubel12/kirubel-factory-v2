@@ -1,4 +1,4 @@
-import { type BranchPr, type CheckRunFact, clipText, type ReviewComment, type CommitStatuses, NAMES_MAX, PR_FILE_STATUSES, type RequiredChecks, type PrSnapshot, type Readable, type ReadGrant, type RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
+import { BaseBranch, type BranchPr, type CheckRunFact, clipText, type ReviewComment, type CommitStatuses, NAMES_MAX, PR_FILE_STATUSES, type RequiredChecks, type PrSnapshot, type Readable, type ReadGrant, type RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
 import { z } from "zod";
 import { type AppCredentials, type Grant, gitHubApp, GrantMissing } from "./app";
 import { type CloseAnswer, type CloseHooks, closePull } from "./close";
@@ -46,6 +46,7 @@ export interface PrReader {
   /** Changed files' paths, page after page up to `maxPages`; `complete` says whether that read them all. */
   allFiles(repo: RepoFullName, number: number, maxPages?: number): Promise<{ paths: string[]; complete: boolean }>;
   commit(repo: RepoFullName, sha: string): Promise<CommitRead>;
+  defaultBranch(repo: RepoFullName): Promise<BaseBranch>;
   branchHead(repo: RepoFullName, branch: string): Promise<string>;
   /** The file's text at `ref`, or null when no file is at that path. */
   readFile(repo: RepoFullName, path: string, ref: string): Promise<string | null>;
@@ -127,6 +128,7 @@ export interface CommitRead {
   /** Committed and signed by GitHub itself, as revertPullRequest's commit is; an author name alone is free text. */
   byGitHub: boolean;
 }
+const Repository = z.object({ default_branch: BaseBranch });
 const Ref = z.object({ object: z.object({ sha: z.string() }) });
 /** GitHub answers a directory with an array and a file over 1 MB with encoding "none"; neither is a file this reads. */
 const FileContents = z.object({ type: z.literal("file"), encoding: z.literal("base64"), content: z.string() });
@@ -328,6 +330,7 @@ export function prReader(credentials: AppCredentials, fetchFn: Fetch = fetch, re
       const commit = await get(repo, "prRead", `/git/commits/${sha}`, Commit);
       return { parents: commit.parents.map((p) => p.sha), author: commit.author.name, byGitHub: commit.committer.email === GITHUB_COMMITTER && (commit.verification?.verified ?? false) };
     },
+    defaultBranch: async (repo) => (await get(repo, "prRead", "", Repository)).default_branch,
     branchHead: async (repo, branch) => (await get(repo, "prRead", `/git/ref/heads/${encodeURIComponent(branch)}`, Ref)).object.sha,
     async readFile(repo, path, ref) {
       // Minted first, so a 404 for an App not installed on the repo does not read as a missing file.

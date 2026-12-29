@@ -1,5 +1,5 @@
-import { actorOf, BaseSnapshotBuildId, type Recipe, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, type TaskAttempt, type TaskStarter, type TurnId } from "@factory/core";
-import { admitLlmCall, attemptStream, type Claimed, claimJob, createDatabase, deleteConnection, type JobDraft, saveConnection, saveRepoSecret, seedRepo, unsealConnection, type Database, insertEvents, llmTurnToken, loadPrHandoff, loadTurnProgress, otherLiveJobs, readStream, readyBaseSnapshot, recipeHashOf, recordIntent, recordPrResult, recordRecipeRead, requestTurn, revivePr, schema, sealingKeysFrom, settleLlmCall, turnHead, turnIdOf, unsealRepoSecrets } from "@factory/db";
+import { BaseBranch, MAIN_BRANCH, actorOf, BaseSnapshotBuildId, type Recipe, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, type TaskAttempt, type TaskStarter, type TurnId } from "@factory/core";
+import { admitLlmCall, attemptStream, type Claimed, claimJob, createDatabase, deleteConnection, type JobDraft, saveConnection, saveRepoSecret, seedRepo, unsealConnection, type Database, insertEvents, llmTurnToken, loadJobProgress, loadPrHandoff, loadTurnProgress, otherLiveJobs, readStream, readyBaseSnapshot, recipeHashOf, recordIntent, recordPrResult, recordRecipeRead, requestTurn, revivePr, schema, sealingKeysFrom, settleLlmCall, turnHead, turnIdOf, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { type DriverBundle, loadDriverBundle, spentAuth, StoredTurnInput, TurnInput, turnPaths } from "@factory/driver/host";
 import { turnRequested } from "@factory/events";
@@ -650,6 +650,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
             asked++;
             return { kind: "blocked", outcome };
           },
+          baseBranch: async () => MAIN_BRANCH,
           mint: () => Promise.reject(new Error("a blocked repo mints nothing")),
         },
       });
@@ -948,14 +949,14 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
   const status = (statusCode: number) => Object.assign(new Error(`Render answered ${statusCode}`), { statusCode });
 
   test(
-    "a repo with no main branch ends the turn failed_start on the first attempt instead of failing every retry",
+    "a repo without the branch its host names ends the turn failed_start on the first attempt instead of failing every retry",
     async () => {
       const trunk = new GitHttpRepo("trunk-only", { "README.md": "x\n" }, { branch: "trunk" });
       try {
         const url = new URL(trunk.cloneUrl);
         url.username = "";
         url.password = "";
-        const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: trunk.token, revoke: async () => {} }) } });
+        const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: trunk.token, revoke: async () => {} }) } });
         expect(await runTurn(s.deps, s.claimed.turn, run("trn-no-main"))).toEqual({ turnId: s.claimed.turn, outcome: "failed_start" });
         const [job] = await pg.db.select().from(schema.jobs).where(eq(schema.jobs.id, s.claimed.job));
         expect(job?.stage).toBe("failed");
@@ -1111,12 +1112,12 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
   );
 
   describe("a conflict turn's refresh_base", () => {
-    async function conflictTurn(over: Partial<TurnDeps> = {}) {
-      const from = new GitHttpRepo("refreshed", { "README.md": "hello\n" });
+    async function conflictTurn(over: Partial<TurnDeps> = {}, baseBranch: BaseBranch = MAIN_BRANCH) {
+      const from = new GitHttpRepo("refreshed", { "README.md": "hello\n" }, { branch: baseBranch });
       const url = new URL(from.cloneUrl);
       url.username = "";
       url.password = "";
-      const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: from.token, revoke: async () => {} }) }, ...over });
+      const s = await scenario({ source: { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => baseBranch, mint: async () => ({ cloneUrl: url.toString(), username: "x-access-token", token: from.token, revoke: async () => {} }) }, ...over });
       expect((await runTurn(s.deps, s.claimed.turn, run("trn-first"))).outcome).toBe("done");
       const turn = turnIdOf(s.claimed.job, s.claimed.attempt, 2);
       const cause = { kind: "conflict", head: "c".repeat(40), round: 1 } as const;
@@ -1127,7 +1128,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
       );
       const key = (await loadTurnProgress(pg.db, turn)).job.key;
       const checkout = `${api.root}/workspace/${key}`;
-      const originMain = () => Bun.spawnSync(["git", "-C", checkout, "rev-parse", "refs/remotes/origin/main"]).stdout.toString().trim();
+      const originMain = () => Bun.spawnSync(["git", "-C", checkout, "rev-parse", `refs/remotes/origin/${baseBranch}`]).stdout.toString().trim();
       return { s, from, turn, key, checkout, originMain };
     }
 
@@ -1145,6 +1146,28 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
           expect(c.originMain()).toBe(main);
           const input = StoredTurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, c.turn).input, "utf8")));
           expect(input.prompt, "the prompt names the main it fetched").toContain(`origin/main is at ${main}.`);
+        } finally {
+          c.from.dispose();
+        }
+      },
+      TIMEOUT,
+    );
+
+    test(
+      "a job on a repo whose default branch is master records it, refreshes master, and names it in the prompt and the PR",
+      async () => {
+        const master = BaseBranch.parse("master");
+        const c = await conflictTurn({}, master);
+        try {
+          const moved = c.from.commit({ "MASTER.md": "master moved\n" });
+          expect((await runTurn(c.s.deps, c.turn, run("trn-conflict"))).outcome).toBe("done");
+          expect((await loadTurnProgress(pg.db, c.turn)).workspace?.baseBranch).toBe(master);
+          expect(c.originMain()).toBe(moved);
+          const input = StoredTurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, c.turn).input, "utf8")));
+          expect(input.prompt).toContain(`origin/master is at ${moved}.`);
+          const handoff = await loadPrHandoff(pg.db, { job: c.s.claimed.job, attempt: c.s.claimed.attempt, turn: c.turn, requestSeq: null });
+          expect(handoff.base).toEqual({ branch: master, sha: moved });
+          expect((await loadJobProgress(pg.db, c.s.claimed.job, 1)).attempt.baseBranch).toBe(master);
         } finally {
           c.from.dispose();
         }
@@ -1231,7 +1254,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
       async () => {
         const c = await conflictTurn();
         try {
-          c.s.deps.source = { mode: "clone", access: async () => ({ kind: "granted" }), mint: async () => ({ cloneUrl: "http://127.0.0.1:9/gone.git", username: "x-access-token", token: c.from.token, revoke: async () => {} }) };
+          c.s.deps.source = { mode: "clone", access: async () => ({ kind: "granted" }), baseBranch: async () => MAIN_BRANCH, mint: async () => ({ cloneUrl: "http://127.0.0.1:9/gone.git", username: "x-access-token", token: c.from.token, revoke: async () => {} }) };
           expect(await runTurn(c.s.deps, c.turn, run("trn-conflict", true))).toEqual({ turnId: c.turn, outcome: "failed_start" });
           expect(holdingToken(c.from.token), "files holding the token").toEqual([]);
         } finally {

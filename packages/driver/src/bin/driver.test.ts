@@ -354,17 +354,18 @@ describe("the report socket and report-mcp", () => {
     expect(text(invalid)).toMatch(/^Invalid arguments/);
   });
 
-  test("report-mcp refuses request_pr while the checkout's recipe is broken by this work, and lets a broken recipe main already has pass", async () => {
+  test.each(["main", "master"])("report-mcp refuses request_pr while the checkout's recipe is broken by this work, and lets a broken recipe %s already has pass", async (base) => {
     const checkout = `${root.root}/recipe-checkout`;
     rmSync(checkout, { recursive: true, force: true });
     mkdirSync(`${checkout}/.factory`, { recursive: true });
     const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: checkout, stderr: "pipe" });
     const recipeFile = `${checkout}/${RECIPE_PATH}`;
     writeFileSync(recipeFile, "{ broken on main");
-    git("init", "-q", "-b", "main");
+    git("init", "-q", "-b", base);
     git("add", "-A");
-    git("commit", "-q", "-m", "main");
-    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("commit", "-q", "-m", base);
+    git("update-ref", `refs/remotes/origin/${base}`, "HEAD");
+    if (base !== "main") git("symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${base}`);
     const assessment = { recommendation: "merge", interpretation: "Add the recipe.", assumptions: [], confidence: { confident: true } };
     const requestPr = async () => {
       const [, call] = await mcp(turnPaths.socket, [
@@ -374,7 +375,7 @@ describe("the report socket and report-mcp", () => {
       return call?.result as { content: { type: string; text: string }[]; isError?: boolean };
     };
 
-    expect((await requestPr()).isError, "main's own broken recipe does not block the work").toBeUndefined();
+    expect((await requestPr()).isError, "the base branch's own broken recipe does not block the work").toBeUndefined();
 
     writeFileSync(recipeFile, JSON.stringify({ setup: [""], checks: {} }));
     const before = logLines(turnPaths).length;

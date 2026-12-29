@@ -154,10 +154,9 @@ function targetsOf(event: Known, payload: Record<string, unknown>, repo: z.infer
   }
 }
 
-/** V2 works on main only, whatever branch the repo calls its default. */
-function mainPushOf(payload: Record<string, unknown>): string | null {
+function mainPushOf(payload: Record<string, unknown>, repo: z.infer<typeof Repository>): string | null {
   const p = PAYLOADS.push.parse(payload);
-  return p.ref === "refs/heads/main" ? p.after : null;
+  return p.ref === `refs/heads/${repo.default_branch}` ? p.after : null;
 }
 
 const isKnown = (event: string): event is Known => Object.hasOwn(PAYLOADS, event);
@@ -185,7 +184,7 @@ export function parseDelivery(headers: Headers, body: Uint8Array, secret: string
     const repo = repository.data.full_name;
     if (isIssueEvent(header)) return { kind: "ok", delivery: { id, event: header, name, repo, reviewState: null, targets: null, issue: issueOf(header, payload, repo), lostRepos: [], mainPush: null } };
     const { targets, reviewState } = targetsOf(header, payload, repository.data);
-    const mainPush = header === "push" ? mainPushOf(payload) : null;
+    const mainPush = header === "push" ? mainPushOf(payload, repository.data) : null;
     return { kind: "ok", delivery: { id, event: header, name, repo, reviewState, targets, issue: null, lostRepos: [], mainPush } };
   } catch (error) {
     if (error instanceof z.ZodError) return { kind: "refused", status: 400 };

@@ -1,4 +1,4 @@
-import {
+import { MAIN_BRANCH,
   ActorId,
   legacySandboxCredential,
   type Answer,
@@ -39,7 +39,7 @@ import {
   turnOfQuestion,
   type TurnView,
 } from "@factory/core";
-import {
+import { workspacePrepared,
   answerRecorded,
   attemptRetryRefused,
   attemptRetryRequested,
@@ -226,6 +226,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
       let prNumber: number | null = null;
       let prUrl = "";
       let opened: RetryRecord | null = null;
+      let baseBranch = MAIN_BRANCH;
       const ownedHeads = new Set<string>();
       const turnOfHead = new Map<string, TurnId>();
       const headSeenAt = new Map<string, Date>();
@@ -259,6 +260,9 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
             sandbox = { state: "attached", name, sandboxId: sandbox_id, credential };
             break;
           }
+          case workspacePrepared.type:
+            baseBranch = workspacePrepared.payload.parse(fact.payload).base_branch ?? MAIN_BRANCH;
+            break;
           case turnRequested.type: {
             const { turn_id, n, cause = { kind: "start" } } = turnRequested.payload.parse(fact.payload);
             commandFacts.push({ kind: "turn_requested", turn: turn_id });
@@ -359,7 +363,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
       return {
         job: { id: job, key: row.key, repo: RepoFullName.parse(row.repo), task: row.task ?? row.title, branch: attemptBranch(row.key, attempt), stage: row.stage, stageAt: row.stageAt, stageCause, stageEventId: row.stageEventId, version: jobVersion },
         wake: { version: wake?.version ?? 0, hintedAt: wake?.hintedAt ?? null },
-        attempt: { n: attempt, version: attemptVersion, sandbox, released, releaseRequested, retryRecord: opened, turns: views, ownedHeads },
+        attempt: { n: attempt, version: attemptVersion, sandbox, released, releaseRequested, retryRecord: opened, turns: views, ownedHeads, baseBranch },
         retry,
         live,
         question: row.stage === "waiting" ? questionOf(row.question) : null,

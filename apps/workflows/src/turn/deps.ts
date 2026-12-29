@@ -1,4 +1,4 @@
-import type { ConnectionMethod, LoginProviderId, ProviderId, ProvisionHash, RepoFullName, SandboxGroupId, TaskStarter, TurnId, TurnOutcome } from "@factory/core";
+import type { BaseBranch, ConnectionMethod, LoginProviderId, ProviderId, ProvisionHash, RepoFullName, SandboxGroupId, TaskStarter, TurnId, TurnOutcome } from "@factory/core";
 import type { ConnectionSecret, Db, RepoSecret } from "@factory/db";
 import type { DriverHostOptions } from "@factory/driver/host";
 import type { NetworkPolicy, SandboxClient } from "@factory/sandbox";
@@ -34,7 +34,7 @@ export interface CloneCredential {
 }
 
 export type WorkspaceSource =
-  | { mode: "clone"; access: (repo: RepoFullName) => Promise<RepoAccess>; mint: (repo: RepoFullName) => Promise<CloneCredential> }
+  | { mode: "clone"; access: (repo: RepoFullName) => Promise<RepoAccess>; baseBranch: (repo: RepoFullName) => Promise<BaseBranch>; mint: (repo: RepoFullName) => Promise<CloneCredential> }
   | { mode: "scratch" };
 
 export interface LlmAccess {

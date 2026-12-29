@@ -156,7 +156,7 @@ The Setup page also lists two optional steps, **Connect Linear** (`/setup/linear
 - **The sandbox is untrusted.** Agent code runs in its own Render Sandbox per job. The driver inside it never sees the database, the GitHub write token or the server's model key. A Claude turn on that key goes through the factory's proxy with a per-turn token.
 - **Secrets stay sealed.** Provider credentials and the GitHub App key are encrypted with `FACTORY_ENCRYPTION_KEY`. The dashboard never unseals them.
 - **Every action checks who you are.** Every server action authorizes first. Only the owner changes how much the factory may merge on its own.
-- **Merges have hard limits.** The factory merges only its own PRs against `main`, with green required checks and no foreign commits, and never a change to `.github/` or the repo's recipe without you.
+- **Merges have hard limits.** The factory merges only its own PRs against the branch the job started from, which is the repo's default branch, with green required checks and no foreign commits, and never a change to `.github/` or the repo's recipe without you.
 
 ## Develop locally
 

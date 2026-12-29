@@ -40,6 +40,7 @@ interface Project {
   id: number;
   /** The token user's role: 30 is Developer, 40 Maintainer. */
   role: number;
+  defaultBranch: string;
 }
 interface DeployToken {
   id: number;
@@ -95,11 +96,11 @@ export class FakeGitLab {
 
   readonly fetch = async (url: string, init: RequestInit): Promise<Response> => this.handle(new Request(url, init));
 
-  seedProject(path: string, files: Record<string, FakeGitLabFile>, { role = 40 }: { role?: number } = {}): string {
-    this.projects.set(path, { id: this.nextId++, role });
+  seedProject(path: string, files: Record<string, FakeGitLabFile>, { role = 40, branch = "main" }: { role?: number; branch?: string } = {}): string {
+    this.projects.set(path, { id: this.nextId++, role, defaultBranch: branch });
     mkdirSync(dirname(this.dir(path)), { recursive: true });
-    this.run(this.root, ["init", "-q", "--bare", "-b", "main", this.dir(path)]);
-    return this.commit(path, "main", files, { message: "initial" });
+    this.run(this.root, ["init", "-q", "--bare", "-b", branch, this.dir(path)]);
+    return this.commit(path, branch, files, { message: "initial" });
   }
 
   /** A commit by someone else, straight onto a branch. A null file is deleted. */
@@ -293,7 +294,7 @@ export class FakeGitLab {
     const project = decodeURIComponent(encoded);
     const found = this.projects.get(project);
     if (!found) throw new Refusal(404, "404 Project Not Found");
-    if (rest === "") return Response.json({ id: found.id, path_with_namespace: project });
+    if (rest === "") return Response.json({ id: found.id, path_with_namespace: project, default_branch: this.shaOf(project, found.defaultBranch) ? found.defaultBranch : null });
     return this.projectApi(request.method, url, project, found, rest, body);
   }
 

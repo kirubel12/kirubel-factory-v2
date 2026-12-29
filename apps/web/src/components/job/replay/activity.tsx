@@ -429,7 +429,7 @@ function DriverChange({ entry, item }: { entry: Entry; item: Of<"driver"> }) {
 }
 
 /** How a turn's start names the model key it billed, in words, not as the header's short label. */
-const CREDENTIAL_USE: Record<CredentialSource, string> = { subscription: "using a Claude subscription", api_key: "using your API key", proxy: "using the factory's model key" };
+const CREDENTIAL_USE: Record<CredentialSource, string> = { subscription: "using your subscription", api_key: "using your API key", proxy: "using the factory's model key" };
 
 const CAUSE_TEXT: Readonly<Record<StoredCause, string>> = {
   report: "reported by the agent",
@@ -467,7 +467,7 @@ function AttemptDivider({ item }: { item: Of<"attempt"> }) {
               {item.pr.closedBy === "factory" ? "was closed as superseded." : "was closed by hand."}
             </>
           ) : null}{" "}
-          The new attempt starts from main on a fresh branch.
+          The new attempt starts from the default branch on a fresh branch.
         </p>
         {item.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 break-words whitespace-pre-wrap text-foreground">
           <AgentText text={item.note} />

@@ -48,8 +48,9 @@ export class GitHttpRepo {
   constructor(
     readonly name: string,
     files: Record<string, string>,
-    { branch = "main" }: { branch?: string } = {},
+    private readonly on: { branch?: string } = {},
   ) {
+    const { branch = "main" } = on;
     const work = `${this.dir}/work`;
     mkdirSync(work);
     run(work, "init", "-q", "-b", branch);
@@ -73,7 +74,7 @@ export class GitHttpRepo {
     });
   }
 
-  commit(files: Record<string, string>, message = "a commit on main"): string {
+  commit(files: Record<string, string>, message = "a commit on the default branch"): string {
     const work = `${this.dir}/work`;
     for (const [path, content] of Object.entries(files)) {
       mkdirSync(dirname(`${work}/${path}`), { recursive: true });
@@ -81,12 +82,12 @@ export class GitHttpRepo {
     }
     run(work, "add", "-A");
     run(work, "commit", "-q", "-m", message);
-    run(work, "push", "-q", `${this.dir}/${this.name}.git`, "HEAD:main");
+    run(work, "push", "-q", `${this.dir}/${this.name}.git`, `HEAD:${this.on.branch ?? "main"}`);
     return this.head;
   }
 
   get head(): string {
-    return run(`${this.dir}/${this.name}.git`, "rev-parse", "main");
+    return run(`${this.dir}/${this.name}.git`, "rev-parse", this.on.branch ?? "main");
   }
 
   get cloneUrl(): string {

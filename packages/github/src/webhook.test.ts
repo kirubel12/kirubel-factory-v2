@@ -87,10 +87,10 @@ describe("parseDelivery", () => {
     expect(delivered("status", { sha: head, repository })).toMatchObject({ delivery: { mainPush: null } });
   });
 
-  test("only a push to main reads the recipe, whatever branch the repo calls its default", () => {
+  test("only a push to the default branch reads the recipe, whatever its name", () => {
     const develop = { ...repository, default_branch: "develop" };
-    expect(delivered("push", { ref: "refs/heads/develop", after: head, repository: develop })).toMatchObject({ delivery: { mainPush: null } });
-    expect(delivered("push", { ref: "refs/heads/main", after: head, repository: develop })).toMatchObject({ delivery: { mainPush: head } });
+    expect(delivered("push", { ref: "refs/heads/develop", after: head, repository: develop })).toMatchObject({ delivery: { mainPush: head } });
+    expect(delivered("push", { ref: "refs/heads/main", after: head, repository: develop })).toMatchObject({ delivery: { mainPush: null } });
   });
 
   const issue = { number: 42, title: "Fix the login bug", body: "It 500s.", labels: [{ name: "factory" }] };

@@ -120,7 +120,7 @@ describeDb("connectLogin", () => {
 
   test("an Antigravity sign-in hands the pasted code to the waiting CLI, then saves the login it wrote", async () => {
     const url = "https://accounts.google.com/o/oauth2/auth?state=x";
-    const fake = fakeSandboxes({ stderr: `Open this URL in a browser to sign in with Google:\n\n  ${url}\n\nPaste the authorization code (or full callback URL) and press Enter:\n` });
+    const fake = fakeSandboxes({ stderr: `Open this link in a browser to log in with Google:\n\n  ${url}\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\n` });
     const { codeFile, loginFile } = LOGIN_SPECS.antigravity;
     const { id, run } = await start(fake, "antigravity");
     await waiting(id);

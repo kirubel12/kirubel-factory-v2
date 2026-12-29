@@ -1,4 +1,4 @@
-import { BRIEF_SCHEMA_WAIT_MS, HARNESSES, hostOf, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, type ProviderId, retentionPolicy, type RepoFullName, type RepoHost, schemaWaitMs, type TaskStarter, type TurnId } from "@factory/core";
+import { BRIEF_SCHEMA_WAIT_MS, HARNESSES, hostOf, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, notConnectedText, type ProviderId, retentionPolicy, type RepoFullName, type RepoHost, schemaWaitMs, type TaskStarter, type TurnId } from "@factory/core";
 import {
   awaitSchema,
   connectionMethod,
@@ -102,11 +102,20 @@ async function openCurrentDatabase(url: string, poolSize: number, waitMs: number
   }
 }
 
-type CloneHost = Omit<Extract<WorkspaceSource, { mode: "clone" }>, "mode">;
+type CloneHost = Omit<Extract<WorkspaceSource, { mode: "clone" }>, "mode" | "baseBranch">;
 
 export function cloneSource(db: Db, env: Env): WorkspaceSource {
   const hosts: Record<RepoHost, CloneHost> = { github: gitHubClones(db, env), gitlab: gitLabClones(db, env) };
-  return { mode: "clone", access: (repo) => hosts[hostOf(repo)].access(repo), mint: (repo) => hosts[hostOf(repo)].mint(repo) };
+  return {
+    mode: "clone",
+    access: (repo) => hosts[hostOf(repo)].access(repo),
+    async baseBranch(repo) {
+      const reader = await hostReaderOf(db, env, hostOf(repo));
+      if (!reader) throw new Refused(notConnectedText(repo));
+      return reader.defaultBranch(repo);
+    },
+    mint: (repo) => hosts[hostOf(repo)].mint(repo),
+  };
 }
 
 async function gitLabOf(db: Db, env: Env): Promise<GitLabClient | null> {
